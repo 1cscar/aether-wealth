@@ -1,0 +1,16 @@
+node_modules/
+server/dist/
+client/dist/
+server/data/
+*.db
+*.db-shm
+*.db-wal
+account.enc.json
+release-dist/
+AetherWealth.app/
+*.log
+*.pid
+*.tsbuildinfo
+.DS_Store
+.env
+.env.*

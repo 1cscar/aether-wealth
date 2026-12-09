@@ -1,0 +1,17 @@
+{
+  "name": "aether-wealth-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "整合台股、美股、加密貨幣與未來消費支出擴充的可視化資產管理系統",
+  "scripts": {
+    "dev": "concurrently -n SERVER,CLIENT -c indigo,cyan \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "build": "npm --prefix server run build && npm --prefix client run build",
+    "build:desktop": "npm run build && bash scripts/build-macos-app.sh",
+    "typecheck": "npm --prefix server run typecheck && npm --prefix client run typecheck",
+    "start": "npm --prefix server run start",
+    "start:prod": "node server/dist/index.js"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
