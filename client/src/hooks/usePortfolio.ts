@@ -58,10 +58,19 @@ export function usePortfolio(
   const refreshAll = useCallback(async (modeOverride?: RuntimeMode) => {
     const activeMode = modeOverride || runtimeMode;
     if (activeMode === 'cloud') {
-      loadFromCloud();
-      setLoading(false);
-      return;
-    }
+        loadFromCloud();
+        if (cloudClient.getAccountStatus().loggedIn) {
+          cloudClient
+            .syncNow()
+            .then((st) => {
+              setAccountStatus(st);
+              loadFromCloud();
+            })
+            .catch(() => {});
+        }
+        setLoading(false);
+        return;
+      }
 
     try {
       const controller = new AbortController();
@@ -112,7 +121,7 @@ export function usePortfolio(
   }, [runtimeMode, setRuntimeMode, loadFromCloud]);
 
   useEffect(() => {
-    refreshAll('detecting');
+    refreshAll('cloud');
   }, []);
 
   // Poll account status lightly while logged in (server) & refresh when remote sync lands
@@ -479,10 +488,15 @@ export function usePortfolio(
   );
 
   const resetDemoData = useCallback(async () => {
-    if (runtimeMode === 'cloud') return;
+    if (runtimeMode === 'cloud') {
+      cloudClient.resetDemoData();
+      loadFromCloud();
+      scheduleCloudSyncIfLogged();
+      return;
+    }
     await fetch('/api/reset-demo', { method: 'POST' });
     await refreshAll();
-  }, [runtimeMode, refreshAll]);
+  }, [runtimeMode, refreshAll, loadFromCloud]);
 
   const clearAllData = useCallback(async () => {
     if (runtimeMode === 'cloud') {

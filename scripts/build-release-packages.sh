@@ -4,106 +4,72 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 OUT_DIR="$PROJECT_ROOT/release-dist"
-MAC_STAGE="$OUT_DIR/stage-mac"
+MAC_STAGE="$OUT_DIR/AetherWealth-macOS"
 WIN_STAGE="$OUT_DIR/AetherWealth-Windows"
+CLOUD_URL="https://1cscar.github.io/aether-wealth/"
 
 rm -rf "$OUT_DIR"
-mkdir -p "$MAC_STAGE" "$WIN_STAGE/app/server" "$WIN_STAGE/app/client"
+mkdir -p "$MAC_STAGE" "$WIN_STAGE"
 
-# 1. Build portable macOS package (if on macOS)
-if [ "$(uname -s)" = "Darwin" ]; then
-  bash "$SCRIPT_DIR/build-macos-app.sh" "$MAC_STAGE/AetherWealth.app"
-  cp -R "$MAC_STAGE/AetherWealth.app" "$PROJECT_ROOT/AetherWealth.app"
-  cp "$PROJECT_ROOT/停止背景服務.command" "$MAC_STAGE/停止背景服務.command"
-  (cd "$MAC_STAGE" && zip -qry "$OUT_DIR/AetherWealth-macOS.zip" "AetherWealth.app" "停止背景服務.command")
-  echo "Created $OUT_DIR/AetherWealth-macOS.zip"
-fi
+# 1. macOS Desktop Shortcut Package
+cat > "$MAC_STAGE/AetherWealth.webloc" << EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>URL</key>
+  <string>${CLOUD_URL}</string>
+</dict>
+</plist>
+EOF
 
-# 2. Build portable Windows package (Zero-config auto-bootstraps Node v22 if missing)
-cp -R "$PROJECT_ROOT/server/dist" "$WIN_STAGE/app/server/dist"
-cp "$PROJECT_ROOT/server/package.json" "$WIN_STAGE/app/server/package.json"
-cp -R "$PROJECT_ROOT/client/dist" "$WIN_STAGE/app/client/dist"
-npm --prefix "$WIN_STAGE/app/server" install --omit=dev --silent >/dev/null 2>&1
+cat > "$MAC_STAGE/建立桌面捷徑.command" << EOF
+#!/usr/bin/env bash
+set -euo pipefail
+SCRIPT_DIR="\$(cd "\$(dirname "\$0")" && pwd)"
+cp "\$SCRIPT_DIR/AetherWealth.webloc" "\$HOME/Desktop/AetherWealth.webloc"
+echo "已在桌面建立 AetherWealth.webloc 捷徑，正在開啟雲端網頁版..."
+open "${CLOUD_URL}"
+EOF
+chmod +x "$MAC_STAGE/建立桌面捷徑.command"
 
-cat > "$WIN_STAGE/啟動-AetherWealth.bat" << 'EOF'
+cat > "$MAC_STAGE/使用說明.txt" << EOF
+AetherWealth 雲端網頁版 · macOS 桌面捷徑包 (v1.2.0)
+
+使用方式：
+1. 雙擊「建立桌面捷徑.command」（若系統提示未識別開發者，請右鍵 → 打開），
+   即會在您的「桌面」自動建立「AetherWealth.webloc」並開啟系統網頁。
+2. 也可直接將「AetherWealth.webloc」拖曳到桌面或 Dock，日後雙擊即可開啟。
+3. 系統免安裝、無須任何背景程式：可不登入直接使用，或以 GitHub 登入跨裝置同步與啟用手機端連結。
+EOF
+
+(cd "$MAC_STAGE" && zip -qry "$OUT_DIR/AetherWealth-macOS.zip" .)
+echo "Created $OUT_DIR/AetherWealth-macOS.zip"
+
+# 2. Windows Desktop Shortcut Package
+cat > "$WIN_STAGE/AetherWealth.url" << EOF
+[InternetShortcut]
+URL=${CLOUD_URL}
+EOF
+
+cat > "$WIN_STAGE/建立桌面捷徑.bat" << EOF
 @echo off
 chcp 65001 >nul
-setlocal EnableDelayedExpansion
-set "BASE_DIR=%~dp0"
-set "DATA_DIR=%APPDATA%\AetherWealth"
-if not exist "%DATA_DIR%" mkdir "%DATA_DIR%"
-set "AETHER_DATA_DIR=%DATA_DIR%"
-set "RUNTIME_NODE=%DATA_DIR%\runtime\node\node.exe"
-set "NODE_BIN="
-
-if exist "%RUNTIME_NODE%" (
-  set "NODE_BIN=%RUNTIME_NODE%"
-) else (
-  for /f "delims=" %%i in ('where node 2^>nul') do (
-    for /f "delims=" %%v in ('"%%i" -p "parseInt(process.versions.node.split('.')[0], 10)" 2^>nul') do (
-      if %%v GEQ 22 (
-        set "NODE_BIN=%%i"
-        goto :node_ready
-      )
-    )
-  )
-)
-
-:node_ready
-if "%NODE_BIN%"=="" (
-  echo [首次啟動] 正在自動下載可攜版 Node.js 執行環境，無須任何手動設定...
-  powershell -NoProfile -ExecutionPolicy Bypass -Command "New-Item -ItemType Directory -Force -Path '%DATA_DIR%\runtime' | Out-Null; $zip='%DATA_DIR%\runtime\node.zip'; Invoke-WebRequest -Uri 'https://nodejs.org/dist/v22.14.0/node-v22.14.0-win-x64.zip' -OutFile $zip; Expand-Archive -Path $zip -DestinationPath '%DATA_DIR%\runtime' -Force; Remove-Item $zip; Move-Item -Path '%DATA_DIR%\runtime\node-v22.14.0-win-x64' -Destination '%DATA_DIR%\runtime\node' -Force"
-  set "NODE_BIN=%RUNTIME_NODE%"
-)
-
-if not exist "%NODE_BIN%" (
-  echo [錯誤] 無法取得執行環境，請檢查網路後重試。
-  pause
-  exit /b 1
-)
-
-powershell -NoProfile -Command "try { $r = Invoke-WebRequest -Uri 'http://127.0.0.1:4000/health' -UseBasicParsing -TimeoutSec 1; exit 0 } catch { exit 1 }"
-if errorlevel 1 (
-  start "AetherWealth Server" /min cmd /c "set AETHER_DATA_DIR=%DATA_DIR% && cd /d ""%BASE_DIR%app\server"" && ""%NODE_BIN%"" dist\index.js > ""%DATA_DIR%\server.log"" 2>&1"
-  timeout /t 2 /nobreak >nul
-)
-
-set "CHROME_EXE=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
-if not exist "%CHROME_EXE%" set "CHROME_EXE=%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
-set "EDGE_EXE=%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"
-if not exist "%EDGE_EXE%" set "EDGE_EXE=%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"
-
-if exist "%CHROME_EXE%" (
-  start "" "%CHROME_EXE%" --app=http://localhost:4000 --new-window
-) else if exist "%EDGE_EXE%" (
-  start "" "%EDGE_EXE%" --app=http://localhost:4000 --new-window
-) else (
-  start "" "http://localhost:4000"
-)
+set "SRC=%~dp0AetherWealth.url"
+set "DEST=%USERPROFILE%\Desktop\AetherWealth.url"
+copy /Y "%SRC%" "%DEST%" >nul
+echo 已於桌面建立 AetherWealth 雲端網頁捷徑！
+start "" "${CLOUD_URL}"
 EOF
 
-cat > "$WIN_STAGE/AetherWealth-靜默啟動.vbs" << 'EOF'
-Set WshShell = CreateObject("WScript.Shell")
-strPath = CreateObject("Scripting.FileSystemObject").GetParentFolderName(WScript.ScriptFullName)
-WshShell.Run Chr(34) & strPath & "\啟動-AetherWealth.bat" & Chr(34), 0, False
+cat > "$WIN_STAGE/使用說明.txt" << EOF
+AetherWealth 雲端網頁版 · Windows 桌面捷徑包 (v1.2.0)
+
+使用方式：
+1. 解壓縮後雙擊「建立桌面捷徑.bat」，即會在您的 Windows 桌面建立「AetherWealth」捷徑並開啟系統網頁。
+2. 也可直接把資料夾內的「AetherWealth.url」拖曳到桌面，日後雙擊即可啟動。
+3. 系統為純雲端網頁版，無須安裝 Node.js 或任何背景程式；可免登入使用或登入 GitHub 同步手機端。
 EOF
 
-cat > "$WIN_STAGE/停止背景服務.bat" << 'EOF'
-@echo off
-chcp 65001 >nul
-powershell -NoProfile -Command "Get-NetTCPConnection -LocalPort 4000 -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }"
-echo AetherWealth 背景服務已停止。
-pause
-EOF
-
-cat > "$WIN_STAGE/使用說明.txt" << 'EOF'
-AetherWealth Windows 可攜桌面版 (v1.1.2)
-=========================================
-1. 下載解壓後直接雙擊「AetherWealth-靜默啟動.vbs」或「啟動-AetherWealth.bat」即可開啟，無須任何設定。
-   （若電腦尚未安裝 Node.js v22+，首次啟動時會自動下載官方可攜版執行環境。）
-2. 本機帳號、密碼與資產資料庫皆安全儲存於 %APPDATA%\AetherWealth\（絕不公開）。
-3. 日後有新版本發佈時，系統將提示「更新至新版本」，點擊即可自動下載更新並重啟。
-EOF
-
-(cd "$OUT_DIR" && zip -qry "$OUT_DIR/AetherWealth-Windows.zip" "AetherWealth-Windows")
+(cd "$WIN_STAGE" && zip -qry "$OUT_DIR/AetherWealth-Windows.zip" .)
 echo "Created $OUT_DIR/AetherWealth-Windows.zip"

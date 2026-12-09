@@ -1,6 +1,6 @@
 import React from 'react';
-import { Moon, Plus, Radio, RefreshCw, Smartphone, Sun, User } from 'lucide-react';
-import { AppSettings, ColorScheme, CurrencyCode, LocalAuthStatus, NavTab } from '../../types';
+import { Cloud, Moon, Plus, Radio, RefreshCw, Sun } from 'lucide-react';
+import { AccountStatus, AppSettings, ColorScheme, CurrencyCode, NavTab } from '../../types';
 import { NAV_ITEMS } from './Sidebar';
 
 interface TopBarProps {
@@ -10,11 +10,10 @@ interface TopBarProps {
   fxRate: number;
   wsConnected: boolean;
   measuredIntervalMs: number;
-  isStandalone: boolean;
-  localAuth: LocalAuthStatus;
+  accountStatus: AccountStatus;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onOpenAddModal: () => void;
-  onOpenInstallModal: () => void;
+  onOpenAccountModal: () => void;
 }
 
 const TAB_TITLES: Record<NavTab, string> = {
@@ -33,11 +32,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   fxRate,
   wsConnected,
   measuredIntervalMs,
-  isStandalone,
-  localAuth,
+  accountStatus,
   onUpdateSettings,
   onOpenAddModal,
-  onOpenInstallModal,
+  onOpenAccountModal,
 }) => {
   const toggleCurrency = (c: CurrencyCode) => {
     if (settings.display_currency !== c) {
@@ -131,36 +129,36 @@ export const TopBar: React.FC<TopBarProps> = ({
             </span>
           </button>
 
-          {/* Local Account Avatar Shortcut -> Settings */}
+          {/* Optional GitHub Account / Sync Shortcut */}
           <button
-            onClick={() => onSelectTab('settings')}
-            title="檢視本機帳戶與設定"
-            className="p-1.5 md:px-2.5 md:py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-[12px] text-ink flex items-center gap-1.5 cursor-pointer"
+            onClick={onOpenAccountModal}
+            title={
+              accountStatus.loggedIn
+                ? `GitHub 已登入 @${accountStatus.username}（點擊管理同步與手機連結）`
+                : '使用 GitHub 登入跨裝置同步（可不登入直接使用）'
+            }
+            className={`p-1.5 md:px-3 md:py-1.5 rounded-full border text-[12px] flex items-center gap-1.5 cursor-pointer transition-colors ${
+              accountStatus.loggedIn
+                ? 'bg-surface-2 hover:bg-surface-3 border-hairline text-ink'
+                : 'bg-surface-2 hover:bg-surface-3 border-hairline text-ink-muted hover:text-ink'
+            }`}
           >
-            {localAuth.avatarDataUrl ? (
+            {accountStatus.loggedIn && accountStatus.avatarUrl ? (
               <img
-                src={localAuth.avatarDataUrl}
-                alt={localAuth.nickname}
+                src={accountStatus.avatarUrl}
+                alt={accountStatus.username}
                 className="w-4 h-4 rounded-full object-cover"
               />
             ) : (
-              <User className="w-3.5 h-3.5 text-accent" />
+              <Cloud
+                className="w-3.5 h-3.5"
+                style={{ color: accountStatus.loggedIn ? 'var(--market-up)' : 'var(--accent)' }}
+              />
             )}
-            <span className="hidden lg:inline max-w-[84px] truncate">
-              {localAuth.nickname || localAuth.username}
+            <span className="hidden lg:inline max-w-[96px] truncate">
+              {accountStatus.loggedIn ? `@${accountStatus.username}` : 'GitHub 登入'}
             </span>
           </button>
-
-          {!isStandalone && (
-            <button
-              onClick={onOpenInstallModal}
-              title="加入主畫面 / App 版連結"
-              className="p-2 md:px-3 md:py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-[12px] text-ink-muted hover:text-ink flex items-center gap-1.5 cursor-pointer"
-            >
-              <Smartphone className="w-3.5 h-3.5 text-accent" />
-              <span className="hidden xl:inline">App 版</span>
-            </button>
-          )}
 
           <button
             onClick={onOpenAddModal}

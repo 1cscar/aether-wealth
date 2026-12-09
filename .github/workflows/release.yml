@@ -1,4 +1,4 @@
-name: Build Desktop Releases (macOS & Windows)
+name: Build Desktop Shortcut Packages (macOS & Windows)
 
 on:
   push:
@@ -11,19 +11,10 @@ permissions:
 
 jobs:
   build-packages:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - name: Install dependencies
-        run: |
-          npm --prefix server ci
-          npm --prefix client ci
-      - name: Build server & client
-        run: npm run build
-      - name: Package macOS & Windows zip archives
+      - name: Package macOS & Windows desktop shortcut archives
         run: bash scripts/build-release-packages.sh
       - name: Upload to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')

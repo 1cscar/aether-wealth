@@ -9,7 +9,16 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { ColorScheme, CurrencyCode, HistoryRange, PortfolioHistoryPoint, RuntimeMode, ThemeMode } from '../../types';
+import {
+  ColorScheme,
+  CurrencyCode,
+  EnrichedHolding,
+  HistoryRange,
+  PortfolioHistoryPoint,
+  RuntimeMode,
+  ThemeMode,
+} from '../../types';
+import { cloudClient } from '../../sync/cloudClient';
 import { formatMoney, formatPercent } from '../../utils/format';
 import { getChartTheme, getMarketColors, getNumFontFamily } from '../../utils/theme';
 
@@ -18,6 +27,8 @@ interface PortfolioChartProps {
   theme: ThemeMode;
   colorScheme: ColorScheme;
   runtimeMode: RuntimeMode;
+  holdings: EnrichedHolding[];
+  fxRate: number;
   liveNetWorth: number;
   liveCost: number;
   holdingSignature: string;
@@ -37,6 +48,8 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
   theme,
   colorScheme,
   runtimeMode,
+  holdings,
+  fxRate,
   liveNetWorth,
   liveCost,
   holdingSignature,
@@ -49,17 +62,97 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
   const numFont = getNumFontFamily();
 
   useEffect(() => {
-    if (runtimeMode === 'cloud') {
-      const now = Date.now();
-      setPoints([
-        { time: now - 3600_000, label: '稍早', value: liveNetWorth, cost: liveCost },
-        { time: now, label: '現在', value: liveNetWorth, cost: liveCost },
-      ]);
-      setLoading(false);
-      return;
-    }
-    if (runtimeMode !== 'server') return;
     let cancelled = false;
+    if (runtimeMode === 'cloud') {
+      if (holdings.length === 0) {
+        setPoints([]);
+        setLoading(false);
+        return;
+      }
+
+      setLoading(true);
+      const toDisplayVal = (amt: number, quoteCurrency: CurrencyCode) => {
+        const normQuote = quoteCurrency === 'USDT' ? 'USD' : quoteCurrency;
+        if (currency === normQuote) return amt;
+        return currency === 'TWD' ? amt * fxRate : amt / fxRate;
+      };
+
+      Promise.all(
+        holdings.map(async (h) => {
+          if (h.category_id === 'cash') {
+            return { holding: h, pts: [] as Array<{ time: number; label: string; close: number }> };
+          }
+          const pts = await cloudClient.fetchAssetHistoryCloud(h.symbol, h.category_id, range);
+          return { holding: h, pts };
+        }),
+      )
+        .then((histories) => {
+          if (cancelled) return;
+          const longest = histories
+            .filter((x) => x.pts.length > 0)
+            .sort((a, b) => b.pts.length - a.pts.length)[0];
+
+          if (!longest) {
+            const now = Date.now();
+            setPoints([
+              { time: now - 3600_000, label: '稍早', value: liveNetWorth, cost: liveCost },
+              { time: now, label: '現在', value: liveNetWorth, cost: liveCost },
+            ]);
+            setLoading(false);
+            return;
+          }
+
+          const lookupPriceAt = (
+            pts: Array<{ time: number; close: number }>,
+            targetTime: number,
+            fallback: number,
+          ): number => {
+            if (pts.length === 0) return fallback;
+            let chosen = pts[0].close;
+            for (let i = 0; i < pts.length; i += 1) {
+              if (pts[i].time <= targetTime) chosen = pts[i].close;
+              else break;
+            }
+            return chosen;
+          };
+
+          const curve: PortfolioHistoryPoint[] = longest.pts.map((refPt) => {
+            let totalVal = 0;
+            for (const { holding, pts } of histories) {
+              const fallbackPx = holding.manual_price ?? holding.livePrice ?? holding.avg_cost;
+              const px =
+                holding.category_id === 'cash'
+                  ? (holding.manual_price ?? 1)
+                  : lookupPriceAt(pts, refPt.time, fallbackPx);
+              totalVal += toDisplayVal(holding.quantity * px, holding.quote_currency);
+            }
+            return {
+              time: refPt.time,
+              label: refPt.label,
+              value: Math.round(totalVal * 100) / 100,
+              cost: Math.round(liveCost * 100) / 100,
+            };
+          });
+
+          if (curve.length > 0) {
+            curve[curve.length - 1] = {
+              ...curve[curve.length - 1],
+              value: Math.round(liveNetWorth * 100) / 100,
+              cost: Math.round(liveCost * 100) / 100,
+            };
+          }
+          setPoints(curve);
+          setLoading(false);
+        })
+        .catch(() => {
+          if (!cancelled) setLoading(false);
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (runtimeMode !== 'server') return;
     setLoading(true);
     fetch(`/api/portfolio/history?range=${range}&currency=${currency}`)
       .then((r) => r.json())
@@ -75,7 +168,7 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [range, currency, holdingSignature, runtimeMode]);
+  }, [range, currency, holdingSignature, runtimeMode, fxRate]);
 
   const displayPoints = React.useMemo(() => {
     if (points.length === 0) return [];

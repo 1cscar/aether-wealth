@@ -3,12 +3,15 @@ import {
   Activity,
   ArrowLeft,
   ArrowUpCircle,
+  Check,
+  CheckCircle2,
   ChevronRight,
   Cloud,
+  Copy,
   Database,
   Download,
   FolderPlus,
-  KeyRound,
+  Lock,
   LogOut,
   Moon,
   Plus,
@@ -17,18 +20,19 @@ import {
   Smartphone,
   Sun,
   Trash2,
+  User,
 } from 'lucide-react';
+import { cloudClient } from '../../sync/cloudClient';
 import {
   AccountStatus,
   AppSettings,
   AssetCategory,
   CurrencyCode,
-  LocalAuthStatus,
   ProviderHealth,
-  RuntimeMode,
   VersionCheckResult,
 } from '../../types';
 import { formatRelativeTime } from '../../utils/format';
+import { CURRENT_VERSION } from '../../utils/version';
 
 type SettingsSubView = 'main' | 'quotes' | 'categories' | 'backup';
 
@@ -38,10 +42,9 @@ interface SettingsViewProps {
   providerHealth: ProviderHealth[];
   wsConnected: boolean;
   measuredIntervalMs: number;
-  localAuth: LocalAuthStatus;
   accountStatus: AccountStatus;
   versionInfo: VersionCheckResult | null;
-  runtimeMode: RuntimeMode;
+  lastVersionCheckAt: number | null;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<void>;
   onCreateCategory: (payload: {
     id: string;
@@ -50,18 +53,12 @@ interface SettingsViewProps {
     default_currency: CurrencyCode;
     color: string;
   }) => Promise<void>;
-  onUpdateLocalProfile: (input: {
-    nickname?: string;
-    avatarDataUrl?: string;
-    currentPassword?: string;
-    newPassword?: string;
-  }) => Promise<LocalAuthStatus>;
-  onLogoutLocal: () => Promise<void>;
+  onSyncNow: () => Promise<AccountStatus>;
+  onLogoutAccount: () => Promise<void>;
   onCheckUpdate: () => Promise<void>;
   onTriggerUpdate: () => Promise<void>;
   onResetDemo: () => Promise<void>;
   onClearAll: () => Promise<void>;
-  onOpenInstallModal: () => void;
   onOpenCloudSyncModal: () => void;
 }
 
@@ -71,32 +68,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   providerHealth,
   wsConnected,
   measuredIntervalMs,
-  localAuth,
   accountStatus,
   versionInfo,
-  runtimeMode,
+  lastVersionCheckAt,
   onUpdateSettings,
   onCreateCategory,
-  onUpdateLocalProfile,
-  onLogoutLocal,
+  onSyncNow,
+  onLogoutAccount,
   onCheckUpdate,
   onTriggerUpdate,
   onResetDemo,
   onClearAll,
-  onOpenInstallModal,
   onOpenCloudSyncModal,
 }) => {
   const [subView, setSubView] = useState<SettingsSubView>('main');
-
-  // Profile editing states
-  const [nickname, setNickname] = useState(localAuth.nickname || localAuth.username);
-  const [editingProfile, setEditingProfile] = useState(false);
-  const [changingPwd, setChangingPwd] = useState(false);
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [profileMsg, setProfileMsg] = useState<string | null>(null);
-  const [profileErr, setProfileErr] = useState<string | null>(null);
   const [checkingVersion, setCheckingVersion] = useState(false);
+  const [copiedMobileLink, setCopiedMobileLink] = useState(false);
+  const [syncingNow, setSyncingNow] = useState(false);
+  const [syncMsg, setSyncMsg] = useState<string | null>(null);
 
   // Category creation states
   const [catName, setCatName] = useState('');
@@ -106,53 +95,28 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [catColor, setCatColor] = useState('#10b981');
   const [catMsg, setCatMsg] = useState<string | null>(null);
 
-  const handleAvatarUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (file.size > 1_000_000) {
-      setProfileErr('頭像圖片請小於 1MB');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = async () => {
-      if (typeof reader.result === 'string') {
-        try {
-          await onUpdateLocalProfile({ avatarDataUrl: reader.result });
-          setProfileMsg('頭像已更新');
-        } catch (err) {
-          setProfileErr(err instanceof Error ? err.message : '頭像更新失敗');
-        }
-      }
-    };
-    reader.readAsDataURL(file);
-  };
+  const mobileLoginUrl = accountStatus.loggedIn ? cloudClient.buildGithubPairingUrl() : null;
 
-  const handleSaveNickname = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setProfileErr(null);
-    setProfileMsg(null);
+  const handleCopyMobileUrl = async () => {
+    if (!mobileLoginUrl) return;
     try {
-      await onUpdateLocalProfile({ nickname });
-      setEditingProfile(false);
-      setProfileMsg('個人暱稱已儲存');
-    } catch (err) {
-      setProfileErr(err instanceof Error ? err.message : '更新失敗');
+      await navigator.clipboard.writeText(mobileLoginUrl);
+      setCopiedMobileLink(true);
+      setTimeout(() => setCopiedMobileLink(false), 1800);
+    } catch {
+      // ignore
     }
   };
 
-  const handleSavePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setProfileErr(null);
-    setProfileMsg(null);
-    try {
-      await onUpdateLocalProfile({ currentPassword, newPassword });
-      setChangingPwd(false);
-      setCurrentPassword('');
-      setNewPassword('');
-      setProfileMsg('本機帳號密碼已變更');
-    } catch (err) {
-      setProfileErr(err instanceof Error ? err.message : '密碼變更失敗');
-    }
+  const handleDownloadBackup = () => {
+    const json = cloudClient.exportBackupJson();
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `aetherwealth-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   const handleAddCategory = async (e: React.FormEvent) => {
@@ -189,7 +153,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div>
               <h3 className="text-[15px] font-medium text-ink">公開即時報價引擎健康度</h3>
               <p className="text-[12px] text-ink-subtle mt-0.5">
-                WebSocket 推播通道：{wsConnected ? `已連線 (實測間隔 ${measuredIntervalMs}ms)` : '重連中'}
+                即時行情狀態：{wsConnected ? `已連線 (Crypto ${measuredIntervalMs}ms · 股市 60s)` : '重連中'}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -309,7 +273,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               className="px-3 py-2 rounded-xl bg-canvas border border-hairline text-[12.5px] text-ink"
             >
               <option value="manual">手動估值 (Manual)</option>
-              <option value="yahoo">Yahoo Finance</option>
+              <option value="yahoo">Yahoo / 美股報價</option>
               <option value="twse">TWSE 台股</option>
               <option value="binance">Binance 加密貨幣</option>
             </select>
@@ -355,24 +319,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         <div className="surface-card p-5 md:p-6 space-y-4">
           <div>
-            <h3 className="text-[15px] font-medium text-ink">本機資料庫備份與重置</h3>
+            <h3 className="text-[15px] font-medium text-ink">瀏覽器資料備份與重置</h3>
             <p className="text-[12px] text-ink-subtle mt-0.5">
-              持倉與收支皆儲存於本機加密目錄（帳號檔不隨匯出檔外洩）
+              未登入時資料儲存於本機瀏覽器；登入 GitHub 後自動備份同步至您的私密 Gist（憑證不會匯出於 JSON 備份檔）
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
-            {runtimeMode === 'server' && (
-              <a
-                href="/api/export"
-                download="aetherwealth-backup.json"
-                className="px-4 py-2 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-[12.5px] text-ink-muted flex items-center gap-1.5"
-              >
-                <Download className="w-3.5 h-3.5" /> 匯出 JSON 備份
-              </a>
-            )}
+            <button
+              onClick={handleDownloadBackup}
+              className="px-4 py-2 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-[12.5px] text-ink-muted hover:text-ink flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" /> 匯出 JSON 備份
+            </button>
             <button
               onClick={() => {
-                if (confirm('確定要還原初始示範資產資料嗎？這會覆蓋目前持倉。')) {
+                if (confirm('確定要載入範例示範資產資料嗎？這會清除並覆蓋目前持倉。')) {
                   onResetDemo();
                 }
               }}
@@ -398,127 +359,156 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   return (
     <div className="space-y-5 max-w-4xl">
-      {/* Primary Section: Local Account Profile */}
+      {/* Primary Section: Guest Mode or GitHub Unified Account + Gated Mobile Link */}
       <div className="surface-card p-5 md:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0">
-            <label className="relative group cursor-pointer shrink-0">
-              {localAuth.avatarDataUrl ? (
-                <img
-                  src={localAuth.avatarDataUrl}
-                  alt={localAuth.nickname}
-                  className="w-16 h-16 rounded-2xl border border-hairline object-cover bg-surface-2"
-                />
-              ) : (
-                <div className="w-16 h-16 rounded-2xl bg-accent text-white flex items-center justify-center text-[20px] font-semibold">
-                  {(localAuth.nickname || localAuth.username || 'U').slice(0, 2).toUpperCase()}
-                </div>
-              )}
-              <span className="absolute inset-0 rounded-2xl bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-[11px] text-white font-medium">
-                更換
-              </span>
-              <input type="file" accept="image/*" className="hidden" onChange={handleAvatarUpload} />
-            </label>
+            {accountStatus.loggedIn && accountStatus.avatarUrl ? (
+              <img
+                src={accountStatus.avatarUrl}
+                alt={accountStatus.username}
+                className="w-16 h-16 rounded-2xl border border-hairline object-cover bg-surface-2 shrink-0"
+              />
+            ) : (
+              <div className="w-16 h-16 rounded-2xl bg-surface-2 border border-hairline text-accent flex items-center justify-center shrink-0">
+                {accountStatus.loggedIn ? (
+                  <span className="text-[20px] font-semibold">
+                    {(accountStatus.username || 'GH').slice(0, 2).toUpperCase()}
+                  </span>
+                ) : (
+                  <User className="w-7 h-7 text-ink-subtle" />
+                )}
+              </div>
+            )}
 
             <div className="min-w-0">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-[18px] font-semibold text-ink truncate">
-                  {localAuth.nickname || localAuth.username || '本機帳戶'}
+                  {accountStatus.loggedIn
+                    ? accountStatus.name || accountStatus.username
+                    : '訪客模式（未登入）'}
                 </h2>
-                <span className="px-2 py-0.5 rounded-full text-[11px] bg-accent-soft text-accent border border-accent/25">
-                  本機唯一辨識
+                <span
+                  className="px-2 py-0.5 rounded-full text-[11px] border"
+                  style={
+                    accountStatus.loggedIn
+                      ? {
+                          color: 'var(--market-up)',
+                          backgroundColor: 'var(--market-up-bg)',
+                          borderColor: 'color-mix(in srgb, var(--market-up) 35%, transparent)',
+                        }
+                      : undefined
+                  }
+                >
+                  {accountStatus.loggedIn ? 'GitHub 已連線同步' : '單機瀏覽器儲存'}
                 </span>
               </div>
-              <div className="text-[12.5px] font-mono-num text-ink-subtle mt-0.5">
-                @{localAuth.username}
-                {localAuth.createdAt ? ` · 建立於 ${localAuth.createdAt.slice(0, 10)}` : ''}
-              </div>
-              <div className="text-[11px] font-mono-num text-ink-tertiary mt-1 truncate max-w-md">
-                儲存位置：{localAuth.storagePath}
-              </div>
+
+              {accountStatus.loggedIn ? (
+                <div className="text-[12.5px] font-mono-num text-ink-subtle mt-0.5 truncate">
+                  @{accountStatus.username} · Gist {accountStatus.gistId.slice(0, 8)}... ·{' '}
+                  {accountStatus.lastSyncedAt
+                    ? `上次同步 ${formatRelativeTime(accountStatus.lastSyncedAt)}`
+                    : '同步已就緒'}
+                </div>
+              ) : (
+                <div className="text-[12.5px] text-ink-subtle mt-0.5">
+                  目前可免登入直接使用，若需電腦與手機雙向同步請使用 GitHub 登入
+                </div>
+              )}
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              onClick={() => {
-                setNickname(localAuth.nickname || localAuth.username);
-                setEditingProfile(!editingProfile);
-                setChangingPwd(false);
-              }}
-              className="px-3.5 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-[12.5px] text-ink-muted hover:text-ink cursor-pointer"
-            >
-              編輯暱稱
-            </button>
-            <button
-              onClick={() => {
-                setChangingPwd(!changingPwd);
-                setEditingProfile(false);
-              }}
-              className="px-3.5 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-[12.5px] text-ink-muted hover:text-ink flex items-center gap-1.5 cursor-pointer"
-            >
-              <KeyRound className="w-3.5 h-3.5" /> 更改密碼
-            </button>
-            <button
-              onClick={onLogoutLocal}
-              className="px-3.5 py-1.5 rounded-full bg-[var(--market-down-bg)] text-[var(--market-down)] text-[12.5px] flex items-center gap-1.5 cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" /> 鎖定登出
-            </button>
+            {accountStatus.loggedIn ? (
+              <>
+                <button
+                  disabled={syncingNow || accountStatus.syncing}
+                  onClick={async () => {
+                    setSyncingNow(true);
+                    setSyncMsg(null);
+                    try {
+                      await onSyncNow();
+                      setSyncMsg('已完成雙向防衝突同步');
+                    } catch (err) {
+                      setSyncMsg(err instanceof Error ? err.message : '同步失敗');
+                    } finally {
+                      setSyncingNow(false);
+                    }
+                  }}
+                  className="px-3.5 py-1.5 rounded-full bg-accent hover:bg-accent-hover text-white text-[12.5px] font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCcw className={`w-3.5 h-3.5 ${syncingNow || accountStatus.syncing ? 'animate-spin' : ''}`} />
+                  立即同步
+                </button>
+                <button
+                  onClick={onOpenCloudSyncModal}
+                  className="px-3.5 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-[12.5px] text-ink-muted hover:text-ink cursor-pointer"
+                >
+                  管理同步詳情
+                </button>
+                <button
+                  onClick={onLogoutAccount}
+                  className="px-3.5 py-1.5 rounded-full bg-[var(--market-down-bg)] text-[var(--market-down)] text-[12.5px] flex items-center gap-1.5 cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" /> 登出 GitHub
+                </button>
+              </>
+            ) : (
+              <button
+                onClick={onOpenCloudSyncModal}
+                className="px-4 py-2 rounded-full bg-accent hover:bg-accent-hover text-white text-[12.5px] font-medium flex items-center gap-1.5 cursor-pointer"
+              >
+                <Cloud className="w-3.5 h-3.5" /> 使用 GitHub 登入
+              </button>
+            )}
           </div>
         </div>
 
-        {editingProfile && (
-          <form onSubmit={handleSaveNickname} className="pt-4 border-t border-hairline flex flex-wrap gap-2.5">
-            <input
-              type="text"
-              required
-              value={nickname}
-              onChange={(e) => setNickname(e.target.value)}
-              placeholder="輸入新的顯示暱稱"
-              className="flex-1 min-w-48 px-3.5 py-2 rounded-xl bg-canvas border border-hairline focus:border-accent outline-none text-[13px] text-ink"
-            />
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-full bg-accent hover:bg-accent-hover text-white text-[12.5px] font-medium cursor-pointer"
-            >
-              儲存暱稱
-            </button>
-          </form>
-        )}
+        {syncMsg && <div className="text-[12px] text-accent">{syncMsg}</div>}
 
-        {changingPwd && (
-          <form onSubmit={handleSavePassword} className="pt-4 border-t border-hairline grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <input
-              type="password"
-              required
-              value={currentPassword}
-              onChange={(e) => setCurrentPassword(e.target.value)}
-              placeholder="目前密碼"
-              className="px-3.5 py-2 rounded-xl bg-canvas border border-hairline text-[13px] text-ink"
-            />
-            <input
-              type="password"
-              required
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="新密碼（至少 4 碼）"
-              className="px-3.5 py-2 rounded-xl bg-canvas border border-hairline text-[13px] text-ink"
-            />
-            <button
-              type="submit"
-              className="px-4 py-2 rounded-full bg-accent hover:bg-accent-hover text-white text-[12.5px] font-medium cursor-pointer"
-            >
-              確認變更密碼
-            </button>
-          </form>
-        )}
-
-        {profileMsg && <div className="text-[12px] text-[var(--market-up)]">{profileMsg}</div>}
-        {profileErr && <div className="text-[12px] text-[var(--market-down)]">{profileErr}</div>}
+        {/* Mobile Login Link (Enabled ONLY after GitHub Login) */}
+        <div className="pt-4 border-t border-hairline">
+          {mobileLoginUrl ? (
+            <div className="space-y-2">
+              <div className="flex items-center gap-1.5 text-[12px] font-medium text-ink">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[var(--market-up)]" />
+                <span>手機端自動登入連結（已隨 GitHub 登入啟用）：</span>
+              </div>
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface-2 border border-hairline">
+                <span className="font-mono-num text-[12px] text-ink truncate">{mobileLoginUrl}</span>
+                <button
+                  onClick={handleCopyMobileUrl}
+                  className="px-3 py-1 rounded-full bg-accent hover:bg-accent-hover text-[11.5px] text-white flex items-center gap-1 shrink-0 cursor-pointer"
+                >
+                  {copiedMobileLink ? (
+                    <>
+                      <Check className="w-3 h-3" /> 已複製
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3" /> 複製手機端登入連結
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="p-3.5 rounded-xl bg-surface-2 border border-hairline flex items-start gap-2.5 text-[12px] text-ink-subtle">
+              <Lock className="w-4 h-4 text-ink-tertiary shrink-0 mt-0.5" />
+              <div>
+                <div className="font-medium text-ink flex items-center gap-1.5">
+                  <Smartphone className="w-3.5 h-3.5 text-ink-subtle" />
+                  <span>手機端登入連結（尚未啟用）</span>
+                </div>
+                <div className="mt-0.5">登入 GitHub 後即可啟用此連結，手機開啟後直接自動登入並與電腦同步資料。</div>
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Preferences & Version Check */}
+      {/* Preferences & Web Version Check */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         <div className="surface-card p-5 space-y-3.5">
           <div className="text-[14px] font-medium text-ink">顯示與外觀偏好</div>
@@ -553,50 +543,48 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <RefreshCcw className="w-3.5 h-3.5" />
               {settings.color_scheme === 'us' ? 'OKX 萊姆綠漲 / 洋紅跌' : 'OKX 洋紅漲 / 萊姆綠跌'}
             </button>
-
-            <button
-              onClick={onOpenInstallModal}
-              className="px-3 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-[12px] text-ink-muted flex items-center gap-1.5 cursor-pointer"
-            >
-              <Smartphone className="w-3.5 h-3.5 text-accent" /> App 下載／安裝指引
-            </button>
           </div>
         </div>
 
-        {/* Version System Card */}
+        {/* Cloud Web Version System Card */}
         <div className="surface-card p-5 space-y-3">
           <div className="flex items-center justify-between">
-            <div className="text-[14px] font-medium text-ink">系統版本資訊</div>
+            <div className="text-[14px] font-medium text-ink">雲端系統版本檢查</div>
             <span className="px-2.5 py-0.5 rounded-full text-[11.5px] font-mono-num bg-surface-2 border border-hairline text-ink-muted">
-              v{versionInfo?.currentVersion || '1.1.2'}
+              v{versionInfo?.currentVersion || CURRENT_VERSION}
             </span>
           </div>
           <div className="text-[12px] text-ink-subtle">
-            {versionInfo?.hasUpdate
-              ? `發現新版本 v${versionInfo.latestVersion}，點擊即可自動下載並重啟更新`
-              : `目前已是最新版本（v${versionInfo?.currentVersion || '1.1.2'}）`}
+            {versionInfo?.checkError ? (
+              <span className="text-[var(--market-down)]">{versionInfo.checkError}</span>
+            ) : versionInfo?.hasUpdate ? (
+              `發現新版本 v${versionInfo.latestVersion}，點擊即可清除快取並自動載入最新版本`
+            ) : (
+              `目前已是最新版本（v${versionInfo?.currentVersion || CURRENT_VERSION}）${
+                lastVersionCheckAt ? ` · 上次檢查 ${formatRelativeTime(lastVersionCheckAt)}` : ''
+              }`
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
-            {versionInfo?.hasUpdate ? (
+            {versionInfo?.hasUpdate && (
               <button
                 onClick={onTriggerUpdate}
                 className="px-4 py-1.5 rounded-full bg-accent hover:bg-accent-hover text-white text-[12.5px] font-medium flex items-center gap-1.5 cursor-pointer"
               >
                 <ArrowUpCircle className="w-3.5 h-3.5" /> 更新至新版本 v{versionInfo.latestVersion}
               </button>
-            ) : (
-              <button
-                disabled={checkingVersion || runtimeMode !== 'server'}
-                onClick={async () => {
-                  setCheckingVersion(true);
-                  await onCheckUpdate().finally(() => setCheckingVersion(false));
-                }}
-                className="px-3.5 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-[12px] text-ink-muted flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              >
-                <RefreshCcw className={`w-3.5 h-3.5 ${checkingVersion ? 'animate-spin' : ''}`} />
-                {checkingVersion ? '檢查中...' : '檢查新版本'}
-              </button>
             )}
+            <button
+              disabled={checkingVersion}
+              onClick={async () => {
+                setCheckingVersion(true);
+                await onCheckUpdate().finally(() => setCheckingVersion(false));
+              }}
+              className="px-3.5 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-[12px] text-ink-muted hover:text-ink flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCcw className={`w-3.5 h-3.5 ${checkingVersion ? 'animate-spin' : ''}`} />
+              {checkingVersion ? '檢查中...' : '檢查新版本'}
+            </button>
           </div>
         </div>
       </div>
@@ -614,7 +602,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <div>
               <div className="text-[13.5px] font-medium text-ink">公開即時報價引擎健康度</div>
               <div className="text-[11.5px] text-ink-subtle">
-                {wsConnected ? `WebSocket 已連線 (${measuredIntervalMs}ms)` : '重連中'} · 管理報價源與推播頻率
+                {wsConnected ? `即時行情連線正常 (Crypto ${measuredIntervalMs}ms)` : '重連中'} · 管理報價源與推播頻率
               </div>
             </div>
           </div>
@@ -666,11 +654,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <Cloud className="w-4 h-4" />
             </div>
             <div>
-              <div className="text-[13.5px] font-medium text-ink">跨裝置雲端同步（選用）</div>
+              <div className="text-[13.5px] font-medium text-ink">GitHub 跨裝置同步與手機連結設定</div>
               <div className="text-[11.5px] text-ink-subtle">
                 {accountStatus.loggedIn
-                  ? `已連結 @${accountStatus.username} 私密空間`
-                  : '若需在電腦關機時由手機連結同步資料，可在此選用綁定'}
+                  ? `已登入 @${accountStatus.username} · 手機端自動登入連結已啟用`
+                  : '登入 GitHub 後可啟用跨裝置防衝突同步與手機自動登入連結'}
               </div>
             </div>
           </div>

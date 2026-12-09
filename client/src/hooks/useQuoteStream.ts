@@ -109,11 +109,17 @@ export function useQuoteStream(runtimeMode: RuntimeMode, holdings: Holding[]) {
     };
   }, [runtimeMode]);
 
-  // Cloud Standalone mode (GitHub Pages / Computer turned off):
-  // Load cached TW/US quotes from synced vault + connect live Binance WS directly!
+  // Cloud Standalone mode (GitHub Pages):
+  // Direct Binance 200ms WS for Crypto + FinMind CORS live quotes & sparklines for TW/US Stocks + OpenFX!
   const cryptoKeySig = holdings
     .filter((h) => h.category_id === 'crypto')
     .map((h) => h.symbol.toUpperCase())
+    .sort()
+    .join(',');
+
+  const stockKeySig = holdings
+    .filter((h) => h.category_id === 'tw_stock' || h.category_id === 'us_stock')
+    .map((h) => `${h.category_id}:${h.symbol.toUpperCase()}`)
     .sort()
     .join(',');
 
@@ -125,114 +131,171 @@ export function useQuoteStream(runtimeMode: RuntimeMode, holdings: Holding[]) {
     setFxRate(cloudState.fxRate);
     applyQuotesBatch({ ...bufferQuotes });
 
+    let cancelled = false;
+    let binanceTicks = 0;
+
     cloudClient.fetchPublicFxRate().then((r) => {
-      if (r) setFxRate(r);
+      if (!cancelled && r) setFxRate(r);
     });
 
+    const twCount = holdings.filter((h) => h.category_id === 'tw_stock').length;
+    const usCount = holdings.filter((h) => h.category_id === 'us_stock').length;
     const cryptoHoldings = holdings.filter((h) => h.category_id === 'crypto');
-    if (cryptoHoldings.length === 0) {
-      setWsConnected(false);
-      return;
+
+    const updateHealth = (wsStatus: 'connected' | 'polling' | 'offline', stockTs: number | null) => {
+      if (cancelled) return;
+      setProviderHealth([
+        {
+          provider: 'binance',
+          label: 'Binance WebSocket (直連)',
+          status: cryptoHoldings.length === 0 ? 'polling' : wsStatus,
+          mode: 'Cloud Direct WS 200ms',
+          lastUpdateAt: cryptoHoldings.length > 0 ? Date.now() : null,
+          lastError: null,
+          subscribedCount: cryptoHoldings.length,
+          ticksPerMinute: binanceTicks,
+        },
+        {
+          provider: 'twse',
+          label: '台股 FinMind CORS',
+          status: 'polling',
+          mode: '瀏覽器直連公開行情 API (60s)',
+          lastUpdateAt: stockTs,
+          lastError: null,
+          subscribedCount: twCount,
+          ticksPerMinute: twCount,
+        },
+        {
+          provider: 'yahoo',
+          label: '美股 FinMind CORS',
+          status: 'polling',
+          mode: '瀏覽器直連公開行情 API (60s)',
+          lastUpdateAt: stockTs,
+          lastError: null,
+          subscribedCount: usCount,
+          ticksPerMinute: usCount,
+        },
+      ]);
+    };
+
+    const stockHoldings = holdings.filter(
+      (h) => h.category_id === 'tw_stock' || h.category_id === 'us_stock',
+    );
+
+    const pollStocks = async () => {
+      if (stockHoldings.length === 0) {
+        if (cryptoHoldings.length === 0) setWsConnected(true);
+        updateHealth('polling', null);
+        return;
+      }
+      const settled = await Promise.all(
+        stockHoldings.map((h) =>
+          cloudClient.fetchStockQuoteCloud(h.symbol, h.category_id, h.display_name),
+        ),
+      );
+      if (cancelled) return;
+      const nextSpark: Record<string, number[]> = {};
+      let updatedAny = false;
+      for (const item of settled) {
+        if (!item) continue;
+        bufferQuotes[item.quote.key] = item.quote;
+        if (item.sparkline.length > 0) nextSpark[item.quote.key] = item.sparkline;
+        updatedAny = true;
+      }
+      if (Object.keys(nextSpark).length > 0) {
+        setSparklines((prev) => ({ ...prev, ...nextSpark }));
+      }
+      if (updatedAny) {
+        applyQuotesBatch({ ...bufferQuotes });
+        if (cryptoHoldings.length === 0) setWsConnected(true);
+      }
+      updateHealth(cryptoHoldings.length > 0 ? 'connected' : 'polling', Date.now());
+    };
+
+    pollStocks();
+    const stockTimer = window.setInterval(pollStocks, 60_000);
+
+    let ws: WebSocket | null = null;
+    let tickTimer: number | null = null;
+
+    if (cryptoHoldings.length > 0) {
+      const streams = cryptoHoldings
+        .flatMap((h) => [`${h.symbol.toLowerCase()}@miniTicker`, `${h.symbol.toLowerCase()}@aggTrade`])
+        .join('/');
+
+      ws = new WebSocket(`wss://stream.binance.com:9443/stream?streams=${streams}`);
+      const openMap = new Map<string, number>();
+      let dirty = false;
+
+      ws.onopen = () => {
+        if (!cancelled) {
+          setWsConnected(true);
+          updateHealth('connected', Date.now());
+        }
+      };
+      ws.onclose = () => {
+        if (!cancelled) {
+          setWsConnected(false);
+          updateHealth('offline', Date.now());
+        }
+      };
+      ws.onmessage = (ev) => {
+        try {
+          const parsed = JSON.parse(ev.data) as { data?: Record<string, unknown> };
+          const d = parsed.data;
+          if (!d || typeof d.s !== 'string') return;
+          const sym = d.s.toUpperCase();
+          const key = makeQuoteKey('crypto', sym);
+          const target = cryptoHoldings.find((h) => h.symbol.toUpperCase() === sym);
+          if (!target) return;
+
+          if (d.e === '24hrMiniTicker' || d.e === 'aggTrade') {
+            const price = Number(d.e === '24hrMiniTicker' ? d.c : d.p);
+            const open =
+              d.e === '24hrMiniTicker'
+                ? Number(d.o)
+                : openMap.get(sym) || bufferQuotes[key]?.prevClose || price;
+            if (d.e === '24hrMiniTicker') openMap.set(sym, open);
+            bufferQuotes[key] = {
+              key,
+              symbol: sym,
+              categoryId: 'crypto',
+              name: target.display_name,
+              price,
+              prevClose: open,
+              change: price - open,
+              changePercent: open > 0 ? ((price - open) / open) * 100 : 0,
+              currency: 'USDT',
+              provider: 'binance',
+              updatedAt: Date.now(),
+              isLiveStream: true,
+            };
+            binanceTicks += 1;
+            dirty = true;
+          }
+        } catch {
+          // ignore
+        }
+      };
+
+      tickTimer = window.setInterval(() => {
+        if (dirty) {
+          dirty = false;
+          applyQuotesBatch({ ...bufferQuotes });
+        }
+      }, 200);
+    } else {
+      setWsConnected(true);
+      updateHealth('polling', Date.now());
     }
 
-    const streams = cryptoHoldings
-      .flatMap((h) => [`${h.symbol.toLowerCase()}@miniTicker`, `${h.symbol.toLowerCase()}@aggTrade`])
-      .join('/');
-
-    const ws = new WebSocket(`wss://stream.binance.com:9443/stream?streams=${streams}`);
-    const openMap = new Map<string, number>();
-    let dirty = false;
-
-    ws.onopen = () => setWsConnected(true);
-    ws.onclose = () => setWsConnected(false);
-    ws.onmessage = (ev) => {
-      try {
-        const parsed = JSON.parse(ev.data) as { data?: Record<string, unknown> };
-        const d = parsed.data;
-        if (!d || typeof d.s !== 'string') return;
-        const sym = d.s.toUpperCase();
-        const key = makeQuoteKey('crypto', sym);
-        const target = cryptoHoldings.find((h) => h.symbol.toUpperCase() === sym);
-        if (!target) return;
-
-        if (d.e === '24hrMiniTicker') {
-          const price = Number(d.c);
-          const open = Number(d.o);
-          openMap.set(sym, open);
-          bufferQuotes[key] = {
-            key,
-            symbol: sym,
-            categoryId: 'crypto',
-            name: target.display_name,
-            price,
-            prevClose: open,
-            change: price - open,
-            changePercent: open > 0 ? ((price - open) / open) * 100 : 0,
-            currency: 'USD',
-            provider: 'binance',
-            updatedAt: Date.now(),
-            isLiveStream: true,
-          };
-          dirty = true;
-        } else if (d.e === 'aggTrade') {
-          const price = Number(d.p);
-          const open = openMap.get(sym) || bufferQuotes[key]?.prevClose || price;
-          bufferQuotes[key] = {
-            key,
-            symbol: sym,
-            categoryId: 'crypto',
-            name: target.display_name,
-            price,
-            prevClose: open,
-            change: price - open,
-            changePercent: open > 0 ? ((price - open) / open) * 100 : 0,
-            currency: 'USD',
-            provider: 'binance',
-            updatedAt: Date.now(),
-            isLiveStream: true,
-          };
-          dirty = true;
-        }
-      } catch {
-        // ignore
-      }
-    };
-
-    const tickTimer = window.setInterval(() => {
-      if (dirty) {
-        dirty = false;
-        applyQuotesBatch({ ...bufferQuotes });
-      }
-    }, 200);
-
-    setProviderHealth([
-      {
-        provider: 'binance',
-        label: 'Binance WebSocket (直連)',
-        status: 'connected',
-        mode: 'Cloud Direct WS 200ms',
-        lastUpdateAt: Date.now(),
-        lastError: null,
-        subscribedCount: cryptoHoldings.length,
-        ticksPerMinute: 300,
-      },
-      {
-        provider: 'twse',
-        label: '台股／美股雲端快照',
-        status: 'polling',
-        mode: '由電腦版同步最新報價快照',
-        lastUpdateAt: cloudState.quoteCache ? Date.now() : null,
-        lastError: null,
-        subscribedCount: holdings.filter((h) => h.category_id === 'tw_stock' || h.category_id === 'us_stock').length,
-        ticksPerMinute: 0,
-      },
-    ]);
-
     return () => {
-      window.clearInterval(tickTimer);
-      ws.close();
+      cancelled = true;
+      window.clearInterval(stockTimer);
+      if (tickTimer) window.clearInterval(tickTimer);
+      ws?.close();
     };
-  }, [runtimeMode, cryptoKeySig]);
+  }, [runtimeMode, cryptoKeySig, stockKeySig]);
 
   return {
     quotes,

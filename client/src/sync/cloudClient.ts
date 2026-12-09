@@ -12,35 +12,14 @@ import {
   TxType,
 } from '../types';
 import { makeQuoteKey } from '../utils/format';
+import { resolveTradingViewLogoClient } from '../utils/tradingviewLogo';
 
 const GIST_FILENAME = 'aetherwealth-sync-v1.json';
 const GIST_DESCRIPTION = 'AetherWealth Unified Sync Vault (Private)';
-const ACTIVE_SPACE_KEY = 'aetherwealth_active_space_v1';
+const VAULT_KEY = 'aetherwealth_cloud_vault_v1';
+const CREDS_KEY = 'aetherwealth_cloud_creds_v1';
 
 export const CLOUD_APP_URL = 'https://1cscar.github.io/aether-wealth/';
-
-export function getActiveSpaceId(): string {
-  if (typeof window === 'undefined') return 'default';
-  const params = new URLSearchParams(window.location.search);
-  const urlSpace = params.get('space')?.trim();
-  if (urlSpace && /^[a-zA-Z0-9_-]{4,32}$/.test(urlSpace)) {
-    localStorage.setItem(ACTIVE_SPACE_KEY, urlSpace);
-    return urlSpace;
-  }
-  return localStorage.getItem(ACTIVE_SPACE_KEY) || 'default';
-}
-
-export function setActiveSpaceId(spaceId: string): void {
-  if (typeof window !== 'undefined' && spaceId) {
-    localStorage.setItem(ACTIVE_SPACE_KEY, spaceId);
-  }
-}
-
-export function buildPersonalCloudUrl(username?: string, spaceId?: string): string {
-  if (!username || !spaceId) return CLOUD_APP_URL;
-  const params = new URLSearchParams({ u: username, space: spaceId });
-  return `${CLOUD_APP_URL}?${params.toString()}`;
-}
 
 export function encodeBase64UrlUtf8(str: string): string {
   const bytes = new TextEncoder().encode(str);
@@ -64,10 +43,9 @@ export function decodeBase64UrlUtf8(b64url: string): string {
 
 interface PairingPayload {
   v: number;
-  u: string;
+  u?: string;
   n?: string;
-  a?: string;
-  s: string;
+  s?: string;
   g?: {
     t: string;
     id: string;
@@ -88,76 +66,29 @@ export function bootstrapPairingFromUrl(): boolean {
   try {
     const json = decodeBase64UrlUtf8(match[1]);
     const payload = JSON.parse(json) as PairingPayload;
-    if (!payload || payload.v !== 1 || !payload.u || !payload.s) return false;
-
-    setActiveSpaceId(payload.s);
-
-    const accountKey = `aetherwealth_local_account_v1:${payload.s}`;
-    let existing: Record<string, unknown> | null = null;
-    try {
-      const rawAcc = localStorage.getItem(accountKey);
-      existing = rawAcc ? (JSON.parse(rawAcc) as Record<string, unknown>) : null;
-    } catch {
-      existing = null;
-    }
-
-    const nextAccount = {
-      accountId: (existing?.accountId as string) || `paired_${payload.s}`,
-      spaceId: payload.s,
-      username: payload.u,
-      nickname: payload.n || (existing?.nickname as string) || payload.u,
-      avatarDataUrl: payload.a || (existing?.avatarDataUrl as string) || '',
-      passwordHash: (existing?.passwordHash as string) || '',
-      loggedIn: true,
-      linkedFromUrl: true,
-      createdAt: (existing?.createdAt as string) || new Date().toISOString(),
-    };
-    localStorage.setItem(accountKey, JSON.stringify(nextAccount));
+    if (!payload || payload.v !== 1) return false;
 
     if (payload.g?.t && payload.g?.id) {
-      const credsKey = `aetherwealth_cloud_creds_v1:${payload.s}`;
       const creds: CloudCreds = {
         token: payload.g.t,
         gistId: payload.g.id,
-        username: payload.g.gu || payload.u,
-        name: payload.g.gn || payload.g.gu || payload.n || payload.u,
+        username: payload.g.gu || payload.u || 'github-user',
+        name: payload.g.gn || payload.g.gu || payload.n || payload.u || 'GitHub User',
         avatarUrl: payload.g.ga || '',
       };
-      localStorage.setItem(credsKey, JSON.stringify(creds));
+      localStorage.setItem(CREDS_KEY, JSON.stringify(creds));
     }
 
     if (payload.snap && payload.snap.schemaVersion === 1) {
-      const vaultKey = `aetherwealth_cloud_vault_v1:${payload.s}`;
-      let existingSnap: SyncSnapshot | null = null;
-      try {
-        const rawVault = localStorage.getItem(vaultKey);
-        if (rawVault) {
-          const parsed = JSON.parse(rawVault) as SyncSnapshot;
-          if (parsed && parsed.schemaVersion === 1) existingSnap = parsed;
-        }
-      } catch {
-        existingSnap = null;
-      }
-      const { merged } = mergeSnapshots(existingSnap || defaultSnapshot(), payload.snap);
-      localStorage.setItem(vaultKey, JSON.stringify(merged));
+      const { merged } = mergeSnapshots(loadVault(), payload.snap);
+      saveVault(merged);
     }
 
-    const nextParams = new URLSearchParams(window.location.search);
-    nextParams.set('u', payload.u);
-    nextParams.set('space', payload.s);
-    window.history.replaceState({}, '', `${window.location.pathname}?${nextParams.toString()}`);
+    window.history.replaceState({}, '', window.location.pathname);
     return true;
   } catch {
     return false;
   }
-}
-
-function getVaultKey(): string {
-  return `aetherwealth_cloud_vault_v1:${getActiveSpaceId()}`;
-}
-
-function getCredsKey(): string {
-  return `aetherwealth_cloud_creds_v1:${getActiveSpaceId()}`;
 }
 
 interface SyncCategory extends AssetCategory {
@@ -262,7 +193,7 @@ function defaultSnapshot(): SyncSnapshot {
 
 function loadVault(): SyncSnapshot {
   try {
-    const raw = localStorage.getItem(getVaultKey());
+    const raw = localStorage.getItem(VAULT_KEY) || localStorage.getItem(`${VAULT_KEY}:default`);
     if (!raw) return defaultSnapshot();
     const parsed = JSON.parse(raw) as SyncSnapshot;
     if (parsed && parsed.schemaVersion === 1) return parsed;
@@ -273,12 +204,12 @@ function loadVault(): SyncSnapshot {
 }
 
 function saveVault(snap: SyncSnapshot): void {
-  localStorage.setItem(getVaultKey(), JSON.stringify(snap));
+  localStorage.setItem(VAULT_KEY, JSON.stringify(snap));
 }
 
 function loadCloudCreds(): CloudCreds | null {
   try {
-    const raw = localStorage.getItem(getCredsKey());
+    const raw = localStorage.getItem(CREDS_KEY) || localStorage.getItem(`${CREDS_KEY}:default`);
     if (!raw) return null;
     return JSON.parse(raw) as CloudCreds;
   } catch {
@@ -288,9 +219,10 @@ function loadCloudCreds(): CloudCreds | null {
 
 function saveCloudCreds(creds: CloudCreds | null): void {
   if (!creds) {
-    localStorage.removeItem(getCredsKey());
+    localStorage.removeItem(CREDS_KEY);
+    localStorage.removeItem(`${CREDS_KEY}:default`);
   } else {
-    localStorage.setItem(getCredsKey(), JSON.stringify(creds));
+    localStorage.setItem(CREDS_KEY, JSON.stringify(creds));
   }
 }
 
@@ -490,6 +422,9 @@ export const cloudClient = {
     const cat = snap.categories.find((c) => c.id === input.category_id);
     const currency = input.quote_currency || cat?.default_currency || 'USD';
 
+    const resolvedLogo =
+      input.logo_url || resolveTradingViewLogoClient(sym, input.category_id, currency);
+
     const existing = snap.holdings.find(
       (h) => h.deleted_at_ms === 0 && h.category_id === input.category_id && h.symbol === sym,
     );
@@ -503,7 +438,7 @@ export const cloudClient = {
           : input.avg_cost;
       existing.quantity = newQty;
       existing.display_name = input.display_name || existing.display_name;
-      if (input.logo_url) existing.logo_url = input.logo_url;
+      if (resolvedLogo && !existing.logo_url) existing.logo_url = resolvedLogo;
       existing.updated_at = now;
       existing.updated_at_ms = nowMs;
       holdingSyncId = existing.sync_id;
@@ -519,7 +454,7 @@ export const cloudClient = {
         quantity: input.quantity,
         avg_cost: input.avg_cost,
         manual_price: input.manual_price ?? null,
-        logo_url: input.logo_url || '',
+        logo_url: resolvedLogo,
         notes: input.notes || '',
         created_at: now,
         updated_at: now,
@@ -839,29 +774,264 @@ export const cloudClient = {
   async searchMarketCloud(q: string, categoryId?: string): Promise<SearchResult[]> {
     const clean = q.trim().toUpperCase();
     if (!clean) return [];
+    const results: SearchResult[] = [];
+    const start14d = new Date(Date.now() - 14 * 86400_000).toISOString().slice(0, 10);
+
+    const tasks: Array<Promise<void>> = [];
+
     if (categoryId === 'crypto' || !categoryId) {
-      const sym = clean.endsWith('USDT') ? clean : `${clean}USDT`;
-      try {
-        const res = await fetch(`https://api.binance.com/api/v3/ticker/24hr?symbol=${encodeURIComponent(sym)}`);
-        if (res.ok) {
-          const d = (await res.json()) as { lastPrice: string; priceChangePercent: string };
-          const base = sym.replace(/USDT$/, '');
-          return [
-            {
-              symbol: sym,
-              name: `${base} (Binance)`,
-              categoryId: 'crypto',
-              market: 'BINANCE',
-              currency: 'USDT',
-              price: Number(d.lastPrice),
-              changePercent: Number(d.priceChangePercent),
-              logo_url: `https://s3-symbol-logo.tradingview.com/crypto/XTVC${base}--big.svg`,
-            },
-          ];
-        }
-      } catch {
-        // ignore
+      tasks.push(
+        (async () => {
+          const sym = clean.endsWith('USDT') ? clean : `${clean}USDT`;
+          try {
+            const res = await fetch(`https://api.binance.com/api/v3/ticker/24hr?symbol=${encodeURIComponent(sym)}`);
+            if (res.ok) {
+              const d = (await res.json()) as { lastPrice: string; priceChangePercent: string };
+              const base = sym.replace(/USDT$/, '');
+              results.push({
+                symbol: sym,
+                name: `${base} (Binance)`,
+                categoryId: 'crypto',
+                market: 'BINANCE',
+                currency: 'USDT',
+                price: Number(d.lastPrice),
+                changePercent: Number(d.priceChangePercent),
+                logo_url: resolveTradingViewLogoClient(sym, 'crypto', 'USDT'),
+              });
+            }
+          } catch {
+            // ignore
+          }
+        })(),
+      );
+    }
+
+    if (categoryId === 'tw_stock' || (!categoryId && /^[0-9A-Z]{4,6}$/.test(clean.replace(/\.TWO?$/i, '')))) {
+      tasks.push(
+        (async () => {
+          const code = clean.replace(/\.TWO?$/i, '');
+          try {
+            const [infoRes, pxRes] = await Promise.all([
+              fetch(`https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockInfo&data_id=${encodeURIComponent(code)}`),
+              fetch(`https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id=${encodeURIComponent(code)}&start_date=${start14d}`),
+            ]);
+            let stockName = code;
+            let market = 'TWSE';
+            if (infoRes.ok) {
+              const infoJson = (await infoRes.json()) as { data?: Array<{ stock_name?: string; type?: string }> };
+              const first = infoJson.data?.[0];
+              if (first?.stock_name) stockName = first.stock_name;
+              if (first?.type) market = first.type.toUpperCase();
+            }
+            if (pxRes.ok) {
+              const pxJson = (await pxRes.json()) as {
+                data?: Array<{ close: number; spread?: number; date: string }>;
+              };
+              const rows = (pxJson.data || []).sort((a, b) => a.date.localeCompare(b.date));
+              if (rows.length > 0) {
+                const latest = rows[rows.length - 1];
+                const prev = rows.length >= 2 ? rows[rows.length - 2].close : latest.close - (latest.spread || 0);
+                const pct = prev > 0 ? ((latest.close - prev) / prev) * 100 : 0;
+                results.push({
+                  symbol: code,
+                  name: stockName,
+                  categoryId: 'tw_stock',
+                  market,
+                  currency: 'TWD',
+                  price: latest.close,
+                  changePercent: pct,
+                  logo_url: resolveTradingViewLogoClient(code, 'tw_stock', 'TWD'),
+                });
+              }
+            }
+          } catch {
+            // ignore
+          }
+        })(),
+      );
+    }
+
+    if (categoryId === 'us_stock' || (!categoryId && /^[A-Z.-]{1,10}$/.test(clean))) {
+      tasks.push(
+        (async () => {
+          try {
+            const pxRes = await fetch(
+              `https://api.finmindtrade.com/api/v4/data?dataset=USStockPrice&data_id=${encodeURIComponent(clean)}&start_date=${start14d}`,
+            );
+            if (pxRes.ok) {
+              const pxJson = (await pxRes.json()) as {
+                data?: Array<{ Close: number; date: string }>;
+              };
+              const rows = (pxJson.data || []).sort((a, b) => a.date.localeCompare(b.date));
+              if (rows.length > 0) {
+                const latest = rows[rows.length - 1];
+                const prev = rows.length >= 2 ? rows[rows.length - 2].Close : latest.Close;
+                const pct = prev > 0 ? ((latest.Close - prev) / prev) * 100 : 0;
+                results.push({
+                  symbol: clean,
+                  name: clean,
+                  categoryId: 'us_stock',
+                  market: 'US',
+                  currency: 'USD',
+                  price: latest.Close,
+                  changePercent: pct,
+                  logo_url: resolveTradingViewLogoClient(clean, 'us_stock', 'USD'),
+                });
+              }
+            }
+          } catch {
+            // ignore
+          }
+        })(),
+      );
+    }
+
+    await Promise.all(tasks);
+    return results;
+  },
+
+  async fetchStockQuoteCloud(
+    symbol: string,
+    categoryId: string,
+    displayName?: string,
+  ): Promise<{ quote: LiveQuote; sparkline: number[] } | null> {
+    const start14d = new Date(Date.now() - 16 * 86400_000).toISOString().slice(0, 10);
+    const clean = symbol.trim().toUpperCase();
+    try {
+      if (categoryId === 'tw_stock') {
+        const code = clean.replace(/\.TWO?$/i, '');
+        const res = await fetch(
+          `https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id=${encodeURIComponent(code)}&start_date=${start14d}`,
+        );
+        if (!res.ok) return null;
+        const json = (await res.json()) as { data?: Array<{ date: string; close: number; spread?: number }> };
+        const rows = (json.data || []).filter((r) => typeof r.close === 'number').sort((a, b) => a.date.localeCompare(b.date));
+        if (rows.length === 0) return null;
+        const latest = rows[rows.length - 1];
+        const prev = rows.length >= 2 ? rows[rows.length - 2].close : latest.close - (latest.spread || 0);
+        const key = makeQuoteKey('tw_stock', code);
+        return {
+          quote: {
+            key,
+            symbol: code,
+            categoryId: 'tw_stock',
+            name: displayName || code,
+            price: latest.close,
+            prevClose: prev,
+            change: latest.close - prev,
+            changePercent: prev > 0 ? ((latest.close - prev) / prev) * 100 : 0,
+            currency: 'TWD',
+            provider: 'twse',
+            updatedAt: Date.now(),
+            isLiveStream: false,
+          },
+          sparkline: rows.slice(-7).map((r) => r.close),
+        };
       }
+
+      if (categoryId === 'us_stock') {
+        const res = await fetch(
+          `https://api.finmindtrade.com/api/v4/data?dataset=USStockPrice&data_id=${encodeURIComponent(clean)}&start_date=${start14d}`,
+        );
+        if (!res.ok) return null;
+        const json = (await res.json()) as { data?: Array<{ date: string; Close: number }> };
+        const rows = (json.data || []).filter((r) => typeof r.Close === 'number').sort((a, b) => a.date.localeCompare(b.date));
+        if (rows.length === 0) return null;
+        const latest = rows[rows.length - 1];
+        const prev = rows.length >= 2 ? rows[rows.length - 2].Close : latest.Close;
+        const key = makeQuoteKey('us_stock', clean);
+        return {
+          quote: {
+            key,
+            symbol: clean,
+            categoryId: 'us_stock',
+            name: displayName || clean,
+            price: latest.Close,
+            prevClose: prev,
+            change: latest.Close - prev,
+            changePercent: prev > 0 ? ((latest.Close - prev) / prev) * 100 : 0,
+            currency: 'USD',
+            provider: 'yahoo',
+            updatedAt: Date.now(),
+            isLiveStream: false,
+          },
+          sparkline: rows.slice(-7).map((r) => r.Close),
+        };
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  },
+
+  async fetchAssetHistoryCloud(
+    symbol: string,
+    categoryId: string,
+    range: HistoryRange,
+  ): Promise<HistoricalPoint[]> {
+    if (categoryId === 'crypto') {
+      return this.fetchCryptoHistoryCloud(symbol, range);
+    }
+
+    const daysByRange: Record<HistoryRange, number> = {
+      '1D': 10,
+      '1W': 14,
+      '1M': 35,
+      '3M': 95,
+      '1Y': 370,
+      ALL: 1825,
+    };
+    const days = daysByRange[range] || 35;
+    const startDate = new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10);
+    const clean = symbol.trim().toUpperCase();
+
+    try {
+      if (categoryId === 'tw_stock') {
+        const code = clean.replace(/\.TWO?$/i, '');
+        const res = await fetch(
+          `https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id=${encodeURIComponent(code)}&start_date=${startDate}`,
+        );
+        if (!res.ok) return [];
+        const json = (await res.json()) as { data?: Array<{ date: string; close: number }> };
+        let rows = (json.data || []).filter((r) => typeof r.close === 'number').sort((a, b) => a.date.localeCompare(b.date));
+        if (range === '1D') rows = rows.slice(-5);
+        else if (range === '1W') rows = rows.slice(-7);
+        return rows.map((r) => {
+          const d = new Date(r.date);
+          return {
+            time: d.getTime(),
+            label:
+              range === 'ALL'
+                ? `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}`
+                : `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`,
+            close: r.close,
+          };
+        });
+      }
+
+      if (categoryId === 'us_stock') {
+        const res = await fetch(
+          `https://api.finmindtrade.com/api/v4/data?dataset=USStockPrice&data_id=${encodeURIComponent(clean)}&start_date=${startDate}`,
+        );
+        if (!res.ok) return [];
+        const json = (await res.json()) as { data?: Array<{ date: string; Close: number }> };
+        let rows = (json.data || []).filter((r) => typeof r.Close === 'number').sort((a, b) => a.date.localeCompare(b.date));
+        if (range === '1D') rows = rows.slice(-5);
+        else if (range === '1W') rows = rows.slice(-7);
+        return rows.map((r) => {
+          const d = new Date(r.date);
+          return {
+            time: d.getTime(),
+            label:
+              range === 'ALL'
+                ? `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}`
+                : `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`,
+            close: r.Close,
+          };
+        });
+      }
+    } catch {
+      return [];
     }
     return [];
   },
@@ -930,52 +1100,49 @@ export const cloudClient = {
     saveVault(snap);
   },
 
-  buildPairingUrl(localAuth?: {
-    username?: string;
-    nickname?: string;
-    avatarDataUrl?: string;
-    spaceId?: string;
-  }): string {
-    const u = localAuth?.username || 'user';
-    const s = localAuth?.spaceId || getActiveSpaceId();
-    const baseUrl = buildPersonalCloudUrl(u, s);
-    const creds = loadCloudCreds();
-    const rawSnap = loadVault();
-    const activeKeys = new Set(
-      rawSnap.holdings
-        .filter((h) => h.deleted_at_ms === 0)
-        .map((h) => makeQuoteKey(h.category_id, h.symbol)),
-    );
-    const compactQuoteCache: Record<string, LiveQuote> = {};
-    for (const [k, q] of Object.entries(rawSnap.quoteCache || {})) {
-      if (activeKeys.has(k)) compactQuoteCache[k] = q;
+  resetDemoData() {
+    this.clearAll();
+    const demos = [
+      { symbol: '2330', display_name: '台積電', category_id: 'tw_stock', market: 'TWSE', quote_currency: 'TWD' as CurrencyCode, quantity: 500, avg_cost: 980 },
+      { symbol: 'NVDA', display_name: 'NVIDIA Corp.', category_id: 'us_stock', market: 'NASDAQ', quote_currency: 'USD' as CurrencyCode, quantity: 28, avg_cost: 124.5 },
+      { symbol: 'BTCUSDT', display_name: 'Bitcoin (BTC)', category_id: 'crypto', market: 'BINANCE', quote_currency: 'USDT' as CurrencyCode, quantity: 0.18, avg_cost: 44500 },
+      { symbol: 'TWD-CASH', display_name: '台幣備用金帳戶', category_id: 'cash', market: 'BANK', quote_currency: 'TWD' as CurrencyCode, quantity: 280000, avg_cost: 1, manual_price: 1 },
+    ];
+    for (const d of demos) {
+      this.addHolding(d);
     }
-    const compactSnap: SyncSnapshot = { ...rawSnap, quoteCache: compactQuoteCache };
-    const snapJsonLen = new TextEncoder().encode(JSON.stringify(compactSnap)).length;
+  },
 
-    const payload: Record<string, unknown> = {
+  exportBackupJson(): string {
+    const state = this.getReadState();
+    return JSON.stringify(
+      {
+        exportedAt: new Date().toISOString(),
+        categories: state.categories,
+        holdings: state.holdings,
+        transactions: state.transactions,
+        settings: state.settings,
+      },
+      null,
+      2,
+    );
+  },
+
+  buildGithubPairingUrl(): string | null {
+    const creds = loadCloudCreds();
+    if (!creds?.token || !creds?.gistId) return null;
+    const payload = {
       v: 1,
-      u,
-      n: localAuth?.nickname || u,
-      s,
-    };
-    if (localAuth?.avatarDataUrl && localAuth.avatarDataUrl.length <= 300) {
-      payload.a = localAuth.avatarDataUrl;
-    }
-    if (creds?.token && creds?.gistId) {
-      payload.g = {
+      g: {
         t: creds.token,
         id: creds.gistId,
         gu: creds.username,
         gn: creds.name,
         ga: creds.avatarUrl,
-      };
-    }
-    if (!creds?.token || !creds?.gistId || snapJsonLen <= 10000) {
-      payload.snap = compactSnap;
-    }
+      },
+    };
     const encoded = encodeBase64UrlUtf8(JSON.stringify(payload));
-    return `${baseUrl}#pair=${encoded}`;
+    return `${CLOUD_APP_URL}?gh=${encodeURIComponent(creds.username)}#pair=${encoded}`;
   },
 
   getQuoteKey: makeQuoteKey,

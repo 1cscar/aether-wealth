@@ -87,17 +87,12 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
     setLoadingChart(true);
 
     if (runtimeMode === 'cloud') {
-      if (holding.category_id === 'crypto') {
-        cloudClient.fetchCryptoHistoryCloud(holding.symbol, range).then((pts) => {
-          if (!cancelled) {
-            setPoints(pts);
-            setLoadingChart(false);
-          }
-        });
-      } else {
-        setPoints([]);
-        setLoadingChart(false);
-      }
+      cloudClient.fetchAssetHistoryCloud(holding.symbol, holding.category_id, range).then((pts) => {
+        if (!cancelled) {
+          setPoints(pts);
+          setLoadingChart(false);
+        }
+      });
       return () => {
         cancelled = true;
       };

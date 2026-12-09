@@ -4,6 +4,15 @@ import './index.css';
 import App from './App.tsx';
 import { bootstrapPairingFromUrl } from './sync/cloudClient';
 
+if (typeof window !== 'undefined') {
+  const url = new URL(window.location.href);
+  if (url.searchParams.has('_v')) {
+    url.searchParams.delete('_v');
+    const nextSearch = url.searchParams.toString();
+    window.history.replaceState({}, '', `${url.pathname}${nextSearch ? `?${nextSearch}` : ''}${url.hash}`);
+  }
+}
+
 bootstrapPairingFromUrl();
 
 // Detect Apple vs Windows/Other for adaptive numeric typography

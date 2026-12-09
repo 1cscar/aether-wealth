@@ -1,59 +1,27 @@
 import React, { useState } from 'react';
 import { ArrowUpCircle, Loader2, X } from 'lucide-react';
-import { RuntimeMode, VersionCheckResult } from '../../types';
+import { VersionCheckResult } from '../../types';
+import { applyWebUpdate } from '../../utils/version';
 
 interface UpdateBannerProps {
   versionInfo: VersionCheckResult | null;
-  runtimeMode: RuntimeMode;
   onDismiss: () => void;
 }
 
 export const UpdateBanner: React.FC<UpdateBannerProps> = ({
   versionInfo,
-  runtimeMode,
   onDismiss,
 }) => {
   const [updating, setUpdating] = useState(false);
-  const [statusText, setStatusText] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   if (!versionInfo?.hasUpdate) return null;
 
   const handleUpdate = async () => {
-    if (runtimeMode === 'cloud') {
-      window.location.reload();
-      return;
-    }
-
     setUpdating(true);
     setError(null);
-    setStatusText(`正在下載 v${versionInfo.latestVersion} 更新套件...`);
-
     try {
-      const res = await fetch('/api/version/update', { method: 'POST' });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || '自動更新失敗');
-      }
-      setStatusText('更新完成，正在重啟應用程式並載入新版介面...');
-
-      // Poll /health until new server process is back online
-      for (let i = 0; i < 40; i++) {
-        await new Promise((r) => setTimeout(r, 700));
-        try {
-          const h = await fetch('/health');
-          if (h.ok) {
-            const hd = (await h.json()) as { version?: string };
-            if (hd.version) {
-              window.location.reload();
-              return;
-            }
-          }
-        } catch {
-          // wait while restarting
-        }
-      }
-      window.location.reload();
+      await applyWebUpdate();
     } catch (err) {
       setError(err instanceof Error ? err.message : '更新失敗');
       setUpdating(false);
@@ -78,7 +46,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
             className="px-3.5 py-1 rounded-full bg-accent hover:bg-accent-hover text-white text-[12px] font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
           >
             {updating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ArrowUpCircle className="w-3.5 h-3.5" />}
-            <span>{updating ? '更新重啟中...' : '更新至新版本'}</span>
+            <span>{updating ? '更新載入中...' : '更新至新版本'}</span>
           </button>
           <button
             onClick={onDismiss}
@@ -94,7 +62,9 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
           <div className="surface-card p-6 max-w-sm w-full text-center space-y-3">
             <Loader2 className="w-8 h-8 text-accent animate-spin mx-auto" />
             <div className="text-[15px] font-semibold text-ink">正在更新 AetherWealth</div>
-            <div className="text-[12.5px] text-ink-subtle">{statusText}</div>
+            <div className="text-[12.5px] text-ink-subtle">
+              正在清除快取並載入最新雲端網頁版本...
+            </div>
           </div>
         </div>
       )}
