@@ -10,6 +10,7 @@ import { QuoteEngine } from './engine/quoteEngine.js';
 import { resolveTradingViewLogo } from './providers/tradingviewLogo.js';
 import { createApiRouter } from './routes/api.js';
 import { githubSync } from './sync/githubSync.js';
+import { getCurrentVersion } from './updater/autoUpdater.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -37,7 +38,7 @@ async function bootstrap() {
   const quoteEngine = new QuoteEngine();
 
   app.get('/health', (_req, res) => {
-    res.json({ ok: true, uptime: process.uptime() });
+    res.json({ ok: true, version: getCurrentVersion(), uptime: process.uptime() });
   });
 
   app.use('/api', createApiRouter(quoteEngine));

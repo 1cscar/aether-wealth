@@ -15,6 +15,7 @@ interface HoldingsTableProps {
   holdings: EnrichedHolding[];
   categories: AssetCategory[];
   currency: CurrencyCode;
+  toDisplay: (amount: number, from: CurrencyCode) => number;
   directions: Record<string, { dir: PriceDirection; seq: number }>;
   selectedCategory: string;
   onSelectCategory: (cat: string) => void;
@@ -30,6 +31,7 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
   holdings,
   categories,
   currency,
+  toDisplay,
   directions,
   selectedCategory,
   onSelectCategory,
@@ -148,6 +150,8 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
                   : '';
             const isDayUp = h.dayChangePercent >= 0;
             const isPnlUp = h.unrealizedPnlDisplay >= 0;
+            const displayUnitPrice = toDisplay(h.livePrice, h.quote_currency);
+            const displayAvgCost = toDisplay(h.avg_cost, h.quote_currency);
 
             return (
               <div
@@ -182,7 +186,7 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
                       </div>
                       <div className="text-[11.5px] text-ink-subtle font-mono-num mt-0.5">
                         {h.symbol} · {formatQuantity(h.quantity)} 單位 · 均價{' '}
-                        {formatUnitPrice(h.avg_cost, h.quote_currency)}
+                        {formatUnitPrice(displayAvgCost, currency)}
                       </div>
                     </div>
                   </div>
@@ -192,7 +196,7 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
                     className={`text-right font-mono-num shrink-0 px-1.5 py-0.5 rounded-lg ${flashClass}`}
                   >
                     <div className="text-[14px] font-semibold text-ink">
-                      {formatUnitPrice(h.livePrice, h.quote_currency)}
+                      {formatUnitPrice(displayUnitPrice, currency)}
                     </div>
                     <div
                       className="text-[11px]"
@@ -261,7 +265,7 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
                   onClick={() => handleSort('marketValue')}
                   className="inline-flex items-center gap-1 hover:text-ink cursor-pointer"
                 >
-                  現值 ({currency}) <ArrowUpDown className="w-3 h-3" />
+                  現值 <ArrowUpDown className="w-3 h-3" />
                 </button>
               </th>
               <th className="py-3 px-3 font-medium text-right">
@@ -302,6 +306,8 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
                       : '';
                 const isDayUp = h.dayChangePercent >= 0;
                 const isPnlUp = h.unrealizedPnlDisplay >= 0;
+                const displayUnitPrice = toDisplay(h.livePrice, h.quote_currency);
+                const displayAvgCost = toDisplay(h.avg_cost, h.quote_currency);
 
                 return (
                   <tr
@@ -347,8 +353,7 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
                       key={`${h.id}-px-${tick?.seq ?? 0}`}
                       className={`py-3.5 px-3 text-right font-mono-num text-ink ${flashClass}`}
                     >
-                      <div>{formatUnitPrice(h.livePrice, h.quote_currency)}</div>
-                      <div className="text-[10.5px] text-ink-tertiary">{h.quote_currency}</div>
+                      {formatUnitPrice(displayUnitPrice, currency)}
                     </td>
 
                     <td className="py-3.5 px-3 text-right font-mono-num">
@@ -383,7 +388,7 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
                     </td>
 
                     <td className="py-3.5 px-3 text-right font-mono-num text-ink-subtle hidden lg:table-cell">
-                      {formatUnitPrice(h.avg_cost, h.quote_currency)}
+                      {formatUnitPrice(displayAvgCost, currency)}
                     </td>
 
                     <td className="py-3.5 px-3 text-right font-mono-num font-medium text-ink">

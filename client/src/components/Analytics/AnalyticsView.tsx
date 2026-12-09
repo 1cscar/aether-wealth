@@ -11,7 +11,7 @@ import {
 } from 'recharts';
 import { ColorScheme, CurrencyCode, EnrichedHolding, PortfolioSummary, ThemeMode } from '../../types';
 import { formatMoney, formatPercent } from '../../utils/format';
-import { getChartTheme } from '../../utils/theme';
+import { getChartTheme, getMarketColors, getNumFontFamily } from '../../utils/theme';
 
 interface AnalyticsViewProps {
   holdings: EnrichedHolding[];
@@ -29,22 +29,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   theme,
 }) => {
   const ct = getChartTheme(theme);
-  const upColor =
-    theme === 'light'
-      ? colorScheme === 'tw'
-        ? '#dc2626'
-        : '#16a34a'
-      : colorScheme === 'tw'
-        ? '#ef5350'
-        : '#27c281';
-  const downColor =
-    theme === 'light'
-      ? colorScheme === 'tw'
-        ? '#16a34a'
-        : '#dc2626'
-      : colorScheme === 'tw'
-        ? '#27c281'
-        : '#ef5350';
+  const mc = getMarketColors(theme, colorScheme);
+  const numFont = getNumFontFamily();
+  const upColor = mc.up;
+  const downColor = mc.down;
 
   const pnlData = holdings
     .filter((h) => h.category_id !== 'cash')
@@ -66,7 +54,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     .filter((h) => h.quote_currency === 'TWD')
     .reduce((s, h) => s + h.marketValueDisplay, 0);
   const usdNative = holdings
-    .filter((h) => h.quote_currency === 'USD')
+    .filter((h) => h.quote_currency === 'USD' || h.quote_currency === 'USDT')
     .reduce((s, h) => s + h.marketValueDisplay, 0);
   const total = twdNative + usdNative || 1;
 
@@ -84,7 +72,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                 <CartesianGrid stroke={ct.grid} strokeDasharray="3 3" horizontal={false} />
                 <XAxis
                   type="number"
-                  tick={{ fill: ct.axisTick, fontSize: 11, fontFamily: 'JetBrains Mono' }}
+                  tick={{ fill: ct.axisTick, fontSize: 11, fontFamily: numFont }}
                   tickFormatter={(v) => formatMoney(Number(v), currency, { compact: true, decimals: 0 })}
                   axisLine={false}
                   tickLine={false}
@@ -92,7 +80,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                 <YAxis
                   type="category"
                   dataKey="name"
-                  tick={{ fill: ct.axisLabel, fontSize: 11.5, fontFamily: 'JetBrains Mono' }}
+                  tick={{ fill: ct.axisLabel, fontSize: 11.5, fontFamily: numFont }}
                   axisLine={false}
                   tickLine={false}
                   width={72}
@@ -133,7 +121,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   tickLine={false}
                 />
                 <YAxis
-                  tick={{ fill: ct.axisTick, fontSize: 11, fontFamily: 'JetBrains Mono' }}
+                  tick={{ fill: ct.axisTick, fontSize: 11, fontFamily: numFont }}
                   tickFormatter={(v) => formatMoney(Number(v), currency, { compact: true, decimals: 0 })}
                   axisLine={false}
                   tickLine={false}

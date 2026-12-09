@@ -10,6 +10,8 @@ interface AddAssetModalProps {
   runtimeMode: RuntimeMode;
   editingHolding: EnrichedHolding | null;
   categories: AssetCategory[];
+  fxRate: number;
+  displayCurrency: CurrencyCode;
   onClose: () => void;
   onSaveNew: (payload: {
     symbol: string;
@@ -40,6 +42,8 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
   runtimeMode,
   editingHolding,
   categories,
+  fxRate,
+  displayCurrency,
   onClose,
   onSaveNew,
   onSaveEdit,
@@ -95,8 +99,13 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
 
   const handleCategoryChange = (nextId: string) => {
     setCategoryId(nextId);
-    const cat = categories.find((c) => c.id === nextId);
-    if (cat) setCurrency(cat.default_currency);
+    if (nextId === 'us_stock') setCurrency('USD');
+    else if (nextId === 'crypto') setCurrency('USDT');
+    else if (nextId === 'tw_stock' || nextId === 'cash') setCurrency('TWD');
+    else {
+      const cat = categories.find((c) => c.id === nextId);
+      if (cat) setCurrency(cat.default_currency);
+    }
     setSearchResults([]);
     setLivePreviewPrice(null);
     setLogoUrl('');
@@ -358,6 +367,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
               >
                 <option value="TWD">TWD</option>
                 <option value="USD">USD</option>
+                <option value="USDT">USDT</option>
               </select>
             </div>
           </div>
@@ -430,16 +440,30 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
               <div>
                 <div className="text-ink-subtle">投入總成本</div>
                 <div className="font-mono-num font-medium text-ink mt-0.5">
-                  {formatMoney(totalCost, currency)}
+                  {formatMoney(
+                    displayCurrency === 'TWD' && currency !== 'TWD' ? totalCost * fxRate : totalCost,
+                    displayCurrency === 'TWD' ? 'TWD' : currency,
+                  )}
                 </div>
               </div>
               {estMarketVal !== null && estPnl !== null && (
                 <div className="text-right">
                   <div className="text-ink-subtle">即時市值 / 預估損益</div>
                   <div className="font-mono-num mt-0.5">
-                    <span className="text-ink mr-2">{formatMoney(estMarketVal, currency)}</span>
+                    <span className="text-ink mr-2">
+                      {formatMoney(
+                        displayCurrency === 'TWD' && currency !== 'TWD' ? estMarketVal * fxRate : estMarketVal,
+                        displayCurrency === 'TWD' ? 'TWD' : currency,
+                      )}
+                    </span>
                     <span style={{ color: estPnl >= 0 ? 'var(--market-up)' : 'var(--market-down)' }}>
-                      ({formatMoney(estPnl, currency, { showSign: true })})
+                      (
+                      {formatMoney(
+                        displayCurrency === 'TWD' && currency !== 'TWD' ? estPnl * fxRate : estPnl,
+                        displayCurrency === 'TWD' ? 'TWD' : currency,
+                        { showSign: true },
+                      )}
+                      )
                     </span>
                   </div>
                 </div>

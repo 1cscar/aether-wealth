@@ -116,6 +116,7 @@ export class YahooProvider {
       '1M': { interval: '1d', range: '1mo' },
       '3M': { interval: '1d', range: '3mo' },
       '1Y': { interval: '1wk', range: '1y' },
+      ALL: { interval: '1wk', range: '5y' },
     };
     const cfg = map[range] || map['1M'];
     try {
@@ -192,7 +193,9 @@ export class YahooProvider {
       const label =
         range === '1D'
           ? d.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })
-          : d.toLocaleDateString('zh-TW', { month: '2-digit', day: '2-digit' });
+          : range === 'ALL'
+            ? `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}`
+            : d.toLocaleDateString('zh-TW', { month: '2-digit', day: '2-digit' });
       points.push({
         time,
         label,

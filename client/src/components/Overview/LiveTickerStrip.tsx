@@ -1,17 +1,21 @@
 import React from 'react';
 import { PriceDirection } from '../../hooks/useQuoteStream';
-import { EnrichedHolding } from '../../types';
+import { CurrencyCode, EnrichedHolding } from '../../types';
 import { formatPercent, formatUnitPrice } from '../../utils/format';
 import { AssetAvatar } from '../Common/AssetAvatar';
 
 interface LiveTickerStripProps {
   holdings: EnrichedHolding[];
+  currency: CurrencyCode;
+  toDisplay: (amount: number, from: CurrencyCode) => number;
   directions: Record<string, { dir: PriceDirection; seq: number }>;
   onSelectHolding: (holding: EnrichedHolding) => void;
 }
 
 export const LiveTickerStrip: React.FC<LiveTickerStripProps> = ({
   holdings,
+  currency,
+  toDisplay,
   directions,
   onSelectHolding,
 }) => {
@@ -35,7 +39,6 @@ export const LiveTickerStrip: React.FC<LiveTickerStripProps> = ({
         </span>
       </div>
 
-      {/* Horizontal snap strip on mobile, responsive grid on tablet/desktop */}
       <div className="flex md:grid md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-8 gap-2.5 overflow-x-auto md:overflow-visible snap-x no-scrollbar pb-1 md:pb-0">
         {tradable.map((h) => {
           const tick = directions[h.quoteKey];
@@ -46,6 +49,7 @@ export const LiveTickerStrip: React.FC<LiveTickerStripProps> = ({
                 ? 'animate-flash-down'
                 : '';
           const isDayUp = h.dayChangePercent >= 0;
+          const displayPrice = toDisplay(h.livePrice, h.quote_currency);
 
           return (
             <button
@@ -73,7 +77,7 @@ export const LiveTickerStrip: React.FC<LiveTickerStripProps> = ({
               </div>
               <div className="mt-2.5 flex flex-wrap items-baseline justify-between gap-x-1.5 gap-y-0.5">
                 <span className="text-[13px] font-mono-num font-medium text-ink">
-                  {formatUnitPrice(h.livePrice, h.quote_currency)}
+                  {formatUnitPrice(displayPrice, currency)}
                 </span>
                 <span
                   className="text-[11px] font-mono-num"

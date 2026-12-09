@@ -1,7 +1,7 @@
-export type CurrencyCode = 'TWD' | 'USD';
+export type CurrencyCode = 'TWD' | 'USD' | 'USDT';
 export type ColorScheme = 'us' | 'tw';
 export type ThemeMode = 'black' | 'light';
-export type HistoryRange = '1D' | '1W' | '1M' | '3M' | '1Y';
+export type HistoryRange = '1D' | '1W' | '1M' | '3M' | '1Y' | 'ALL';
 export type NavTab = 'overview' | 'holdings' | 'transactions' | 'analytics' | 'expenses' | 'settings';
 
 export interface AssetCategory {
@@ -184,6 +184,30 @@ export interface AccountStatus {
 }
 
 export type RuntimeMode = 'detecting' | 'server' | 'cloud';
+
+export interface LocalAuthStatus {
+  hasAccount: boolean;
+  loggedIn: boolean;
+  accountId: string;
+  username: string;
+  nickname: string;
+  avatarDataUrl: string;
+  storagePath: string;
+  createdAt: string;
+}
+
+export interface VersionCheckResult {
+  currentVersion: string;
+  latestVersion: string;
+  hasUpdate: boolean;
+  releaseNotes: string;
+  releaseUrl: string;
+  publishedAt: string;
+  assetName: string;
+  assetUrl: string;
+  canAutoUpdate: boolean;
+  checkError?: string;
+}
 
 export interface HistoricalPoint {
   time: number;

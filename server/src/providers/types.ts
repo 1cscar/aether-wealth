@@ -1,5 +1,6 @@
 export type ProviderName = 'binance' | 'twse' | 'yahoo' | 'manual';
-export type HistoryRange = '1D' | '1W' | '1M' | '3M' | '1Y';
+export type HistoryRange = '1D' | '1W' | '1M' | '3M' | '1Y' | 'ALL';
+export type CurrencyCode = 'TWD' | 'USD' | 'USDT';
 
 export interface LiveQuote {
   key: string; // e.g. "tw_stock:2330", "us_stock:NVDA", "crypto:BTCUSDT"
@@ -13,7 +14,7 @@ export interface LiveQuote {
   dayHigh?: number;
   dayLow?: number;
   volume?: number;
-  currency: 'TWD' | 'USD';
+  currency: CurrencyCode;
   provider: ProviderName;
   updatedAt: number; // ms epoch
   sourceTimestamp?: number;
@@ -34,7 +35,7 @@ export interface SearchResult {
   name: string;
   categoryId: string;
   market: string;
-  currency: 'TWD' | 'USD';
+  currency: CurrencyCode;
   price?: number;
   changePercent?: number;
   logo_url?: string;
@@ -57,7 +58,7 @@ export interface SubscriptionTarget {
   categoryId: string;
   market: string;
   displayName: string;
-  currency: 'TWD' | 'USD';
+  currency: CurrencyCode;
   manualPrice: number | null;
 }
 

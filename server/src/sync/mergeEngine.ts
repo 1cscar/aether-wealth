@@ -1,8 +1,10 @@
+export type CurrencyCode = 'TWD' | 'USD' | 'USDT';
+
 export interface SyncCategory {
   id: string;
   name: string;
   quote_provider: 'twse' | 'yahoo' | 'binance' | 'manual';
-  default_currency: 'TWD' | 'USD';
+  default_currency: CurrencyCode;
   color: string;
   is_enabled: number;
   sort_order: number;
@@ -17,7 +19,7 @@ export interface SyncHolding {
   display_name: string;
   category_id: string;
   market: string;
-  quote_currency: 'TWD' | 'USD';
+  quote_currency: CurrencyCode;
   quantity: number;
   avg_cost: number;
   manual_price: number | null;
@@ -39,7 +41,7 @@ export interface SyncTransaction {
   unit_price: number;
   fee: number;
   total_amount: number;
-  currency: 'TWD' | 'USD';
+  currency: CurrencyCode;
   expense_category: string | null;
   note: string;
   tx_date: string;
@@ -62,7 +64,7 @@ export interface SyncQuoteEntry {
   prevClose: number;
   change: number;
   changePercent: number;
-  currency: 'TWD' | 'USD';
+  currency: CurrencyCode;
   provider: string;
   updatedAt: number;
 }

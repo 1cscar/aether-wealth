@@ -1,4 +1,19 @@
-import { ThemeMode } from '../types';
+import { ColorScheme, ThemeMode } from '../types';
+
+export function getNumFontFamily(): string {
+  if (typeof document !== 'undefined' && document.documentElement.getAttribute('data-os') === 'apple') {
+    return "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', sans-serif";
+  }
+  return "'Inter', 'Segoe UI', sans-serif";
+}
+
+export function getMarketColors(theme: ThemeMode, colorScheme: ColorScheme = 'us') {
+  const mint = theme === 'light' ? '#00B37E' : '#00E5A0';
+  const magenta = theme === 'light' ? '#E11D68' : '#FF2E7E';
+  return colorScheme === 'tw'
+    ? { up: magenta, down: mint }
+    : { up: mint, down: magenta };
+}
 
 export function getChartTheme(theme: ThemeMode) {
   if (theme === 'light') {

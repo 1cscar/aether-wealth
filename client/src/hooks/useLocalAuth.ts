@@ -1,0 +1,219 @@
+import { useCallback, useEffect, useState } from 'react';
+import { LocalAuthStatus, RuntimeMode } from '../types';
+
+const CLOUD_LOCAL_ACCOUNT_KEY = 'aetherwealth_local_account_v1';
+
+interface StoredBrowserAccount {
+  accountId: string;
+  username: string;
+  nickname: string;
+  avatarDataUrl: string;
+  passwordHash: string;
+  loggedIn: boolean;
+  createdAt: string;
+}
+
+async function sha256Hex(text: string): Promise<string> {
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(buf))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  return text;
+}
+
+function readBrowserAccount(): StoredBrowserAccount | null {
+  try {
+    const raw = localStorage.getItem(CLOUD_LOCAL_ACCOUNT_KEY);
+    return raw ? (JSON.parse(raw) as StoredBrowserAccount) : null;
+  } catch {
+    return null;
+  }
+}
+
+function toBrowserStatus(rec: StoredBrowserAccount | null): LocalAuthStatus {
+  if (!rec) {
+    return {
+      hasAccount: false,
+      loggedIn: false,
+      accountId: '',
+      username: '',
+      nickname: '',
+      avatarDataUrl: '',
+      storagePath: 'Browser LocalStorage (本機儲存)',
+      createdAt: '',
+    };
+  }
+  return {
+    hasAccount: true,
+    loggedIn: rec.loggedIn,
+    accountId: rec.accountId,
+    username: rec.username,
+    nickname: rec.nickname || rec.username,
+    avatarDataUrl: rec.avatarDataUrl || '',
+    storagePath: 'Browser LocalStorage (本機儲存)',
+    createdAt: rec.createdAt,
+  };
+}
+
+export function useLocalAuth(runtimeMode: RuntimeMode) {
+  const [authStatus, setAuthStatus] = useState<LocalAuthStatus>({
+    hasAccount: false,
+    loggedIn: false,
+    accountId: '',
+    username: '',
+    nickname: '',
+    avatarDataUrl: '',
+    storagePath: '',
+    createdAt: '',
+  });
+  const [authLoading, setAuthLoading] = useState(true);
+
+  const refreshAuth = useCallback(async () => {
+    if (runtimeMode === 'detecting') return;
+    if (runtimeMode === 'cloud') {
+      setAuthStatus(toBrowserStatus(readBrowserAccount()));
+      setAuthLoading(false);
+      return;
+    }
+    try {
+      const res = await fetch('/api/local-auth/status');
+      const data = (await res.json()) as LocalAuthStatus;
+      setAuthStatus(data);
+    } finally {
+      setAuthLoading(false);
+    }
+  }, [runtimeMode]);
+
+  useEffect(() => {
+    refreshAuth();
+  }, [refreshAuth]);
+
+  const registerLocal = useCallback(
+    async (input: { username: string; password: string; nickname?: string; avatarDataUrl?: string }) => {
+      if (runtimeMode === 'cloud') {
+        if (readBrowserAccount()) throw new Error('此裝置已建立本機帳號，請直接登入');
+        const username = input.username.trim();
+        if (username.length < 2) throw new Error('帳號名稱至少需 2 個字元');
+        if (input.password.length < 4) throw new Error('密碼至少需 4 個字元');
+        const rec: StoredBrowserAccount = {
+          accountId: `local_${Date.now()}`,
+          username,
+          nickname: (input.nickname || username).trim(),
+          avatarDataUrl: input.avatarDataUrl || '',
+          passwordHash: await sha256Hex(`${username}:${input.password}`),
+          loggedIn: true,
+          createdAt: new Date().toISOString(),
+        };
+        localStorage.setItem(CLOUD_LOCAL_ACCOUNT_KEY, JSON.stringify(rec));
+        const st = toBrowserStatus(rec);
+        setAuthStatus(st);
+        return st;
+      }
+
+      const res = await fetch('/api/local-auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '建立帳號失敗');
+      setAuthStatus(data);
+      return data as LocalAuthStatus;
+    },
+    [runtimeMode],
+  );
+
+  const loginLocal = useCallback(
+    async (input: { username: string; password: string }) => {
+      if (runtimeMode === 'cloud') {
+        const rec = readBrowserAccount();
+        if (!rec) throw new Error('尚未建立本機帳號');
+        if (input.username.trim().toLowerCase() !== rec.username.toLowerCase()) {
+          throw new Error('帳號名稱不符');
+        }
+        const hash = await sha256Hex(`${rec.username}:${input.password}`);
+        if (hash !== rec.passwordHash) throw new Error('密碼不正確');
+        rec.loggedIn = true;
+        localStorage.setItem(CLOUD_LOCAL_ACCOUNT_KEY, JSON.stringify(rec));
+        const st = toBrowserStatus(rec);
+        setAuthStatus(st);
+        return st;
+      }
+
+      const res = await fetch('/api/local-auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '登入失敗');
+      setAuthStatus(data);
+      return data as LocalAuthStatus;
+    },
+    [runtimeMode],
+  );
+
+  const logoutLocal = useCallback(async () => {
+    if (runtimeMode === 'cloud') {
+      const rec = readBrowserAccount();
+      if (rec) {
+        rec.loggedIn = false;
+        localStorage.setItem(CLOUD_LOCAL_ACCOUNT_KEY, JSON.stringify(rec));
+      }
+      setAuthStatus(toBrowserStatus(rec));
+      return;
+    }
+
+    const res = await fetch('/api/local-auth/logout', { method: 'POST' });
+    const data = (await res.json()) as LocalAuthStatus;
+    setAuthStatus(data);
+  }, [runtimeMode]);
+
+  const updateProfile = useCallback(
+    async (input: {
+      nickname?: string;
+      avatarDataUrl?: string;
+      currentPassword?: string;
+      newPassword?: string;
+    }) => {
+      if (runtimeMode === 'cloud') {
+        const rec = readBrowserAccount();
+        if (!rec || !rec.loggedIn) throw new Error('請先登入');
+        if (input.nickname !== undefined) rec.nickname = input.nickname.trim() || rec.username;
+        if (input.avatarDataUrl !== undefined) rec.avatarDataUrl = input.avatarDataUrl;
+        if (input.newPassword) {
+          const curHash = await sha256Hex(`${rec.username}:${input.currentPassword || ''}`);
+          if (curHash !== rec.passwordHash) throw new Error('目前密碼不正確');
+          rec.passwordHash = await sha256Hex(`${rec.username}:${input.newPassword}`);
+        }
+        localStorage.setItem(CLOUD_LOCAL_ACCOUNT_KEY, JSON.stringify(rec));
+        const st = toBrowserStatus(rec);
+        setAuthStatus(st);
+        return st;
+      }
+
+      const res = await fetch('/api/local-auth/profile', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '更新失敗');
+      setAuthStatus(data);
+      return data as LocalAuthStatus;
+    },
+    [runtimeMode],
+  );
+
+  return {
+    authStatus,
+    authLoading,
+    registerLocal,
+    loginLocal,
+    logoutLocal,
+    updateProfile,
+    refreshAuth,
+  };
+}

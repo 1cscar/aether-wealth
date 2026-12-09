@@ -147,7 +147,7 @@ export function ensureDefaultCategoriesAndSettings(): void {
   const defaultCategories = [
     { id: 'tw_stock', name: '台股', quote_provider: 'twse', default_currency: 'TWD', color: '#5e6ad2', sort_order: 1 },
     { id: 'us_stock', name: '美股', quote_provider: 'yahoo', default_currency: 'USD', color: '#38bdf8', sort_order: 2 },
-    { id: 'crypto', name: '加密貨幣', quote_provider: 'binance', default_currency: 'USD', color: '#a78bfa', sort_order: 3 },
+    { id: 'crypto', name: '加密貨幣', quote_provider: 'binance', default_currency: 'USDT', color: '#a78bfa', sort_order: 3 },
     { id: 'cash', name: '現金與其他', quote_provider: 'manual', default_currency: 'TWD', color: '#94a3b8', sort_order: 4 },
   ];
 
@@ -167,6 +167,8 @@ export function ensureDefaultCategoriesAndSettings(): void {
       nowMs,
     );
   }
+  // Ensure existing crypto category defaults to USDT
+  db.prepare(`UPDATE asset_categories SET default_currency = 'USDT' WHERE id = 'crypto' AND default_currency = 'USD'`).run();
 
   const defaultSettings: Array<[string, string]> = [
     ['display_currency', 'TWD'],
@@ -216,9 +218,9 @@ export function seedDemoData(force = false): void {
     { symbol: 'NVDA', display_name: 'NVIDIA Corp.', category_id: 'us_stock', market: 'NASDAQ', quote_currency: 'USD', quantity: 28, avg_cost: 124.5, manual_price: null, notes: 'AI 算力核心' },
     { symbol: 'AAPL', display_name: 'Apple Inc.', category_id: 'us_stock', market: 'NASDAQ', quote_currency: 'USD', quantity: 18, avg_cost: 215.0, manual_price: null, notes: '消費科技龍頭' },
     { symbol: 'VOO', display_name: 'Vanguard S&P 500 ETF', category_id: 'us_stock', market: 'NYSE', quote_currency: 'USD', quantity: 12, avg_cost: 495.0, manual_price: null, notes: '美國標普500指數' },
-    { symbol: 'BTCUSDT', display_name: 'Bitcoin (BTC)', category_id: 'crypto', market: 'BINANCE', quote_currency: 'USD', quantity: 0.18, avg_cost: 44500, manual_price: null, notes: '數位黃金核心配置' },
-    { symbol: 'ETHUSDT', display_name: 'Ethereum (ETH)', category_id: 'crypto', market: 'BINANCE', quote_currency: 'USD', quantity: 2.4, avg_cost: 2450, manual_price: null, notes: '智能合約公鏈' },
-    { symbol: 'SOLUSDT', display_name: 'Solana (SOL)', category_id: 'crypto', market: 'BINANCE', quote_currency: 'USD', quantity: 25, avg_cost: 132, manual_price: null, notes: '高吞吐公鏈衛星倉位' },
+    { symbol: 'BTCUSDT', display_name: 'Bitcoin (BTC)', category_id: 'crypto', market: 'BINANCE', quote_currency: 'USDT', quantity: 0.18, avg_cost: 44500, manual_price: null, notes: '數位黃金核心配置' },
+    { symbol: 'ETHUSDT', display_name: 'Ethereum (ETH)', category_id: 'crypto', market: 'BINANCE', quote_currency: 'USDT', quantity: 2.4, avg_cost: 2450, manual_price: null, notes: '智能合約公鏈' },
+    { symbol: 'SOLUSDT', display_name: 'Solana (SOL)', category_id: 'crypto', market: 'BINANCE', quote_currency: 'USDT', quantity: 25, avg_cost: 132, manual_price: null, notes: '高吞吐公鏈衛星倉位' },
     { symbol: 'TWD-CASH', display_name: '台幣備用金帳戶', category_id: 'cash', market: 'BANK', quote_currency: 'TWD', quantity: 280000, avg_cost: 1, manual_price: 1, notes: '活存緊急預備金與待投入銀彈' },
   ];
 

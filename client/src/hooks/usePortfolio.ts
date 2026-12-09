@@ -137,8 +137,10 @@ export function usePortfolio(
 
   const toDisplay = useCallback(
     (amount: number, fromCurrency: CurrencyCode, displayCurrency: CurrencyCode = settings.display_currency) => {
-      if (fromCurrency === displayCurrency) return amount;
-      return displayCurrency === 'TWD' ? amount * fxRate : amount / fxRate;
+      const fromNorm = fromCurrency === 'USDT' ? 'USD' : fromCurrency;
+      const toNorm = displayCurrency === 'USDT' ? 'USD' : displayCurrency;
+      if (fromNorm === toNorm) return amount;
+      return toNorm === 'TWD' ? amount * fxRate : amount / fxRate;
     },
     [fxRate, settings.display_currency],
   );

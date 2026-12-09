@@ -17,6 +17,15 @@
 }
 
 :root,
+[data-os="windows"] {
+  --font-num: 'Inter', 'Segoe UI', 'Noto Sans TC', -apple-system, sans-serif;
+}
+
+[data-os="apple"] {
+  --font-num: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Noto Sans TC', sans-serif;
+}
+
+:root,
 [data-theme="black"] {
   --bg-canvas: #000000;
   --bg-surface-1: #0a0a0c;
@@ -61,32 +70,33 @@
   color-scheme: light;
 }
 
+/* OKX Mint Green (#00E5A0 / #00B37E) & OKX Magenta (#FF2E7E / #E11D68) */
 :root {
-  --market-up: #16a34a;
-  --market-up-bg: rgba(22, 163, 74, 0.12);
-  --market-down: #dc2626;
-  --market-down-bg: rgba(220, 38, 38, 0.12);
+  --market-up: #00B37E;
+  --market-up-bg: rgba(0, 179, 126, 0.13);
+  --market-down: #E11D68;
+  --market-down-bg: rgba(225, 29, 104, 0.12);
 }
 
 [data-theme="black"] {
-  --market-up: #27c281;
-  --market-up-bg: rgba(39, 194, 129, 0.13);
-  --market-down: #ef5350;
-  --market-down-bg: rgba(239, 83, 80, 0.13);
+  --market-up: #00E5A0;
+  --market-up-bg: rgba(0, 229, 160, 0.14);
+  --market-down: #FF2E7E;
+  --market-down-bg: rgba(255, 46, 126, 0.14);
 }
 
 [data-color-scheme="tw"] {
-  --market-up: #dc2626;
-  --market-up-bg: rgba(220, 38, 38, 0.12);
-  --market-down: #16a34a;
-  --market-down-bg: rgba(22, 163, 74, 0.12);
+  --market-up: #E11D68;
+  --market-up-bg: rgba(225, 29, 104, 0.12);
+  --market-down: #00B37E;
+  --market-down-bg: rgba(0, 179, 126, 0.13);
 }
 
 [data-theme="black"][data-color-scheme="tw"] {
-  --market-up: #ef5350;
-  --market-up-bg: rgba(239, 83, 80, 0.13);
-  --market-down: #27c281;
-  --market-down-bg: rgba(39, 194, 129, 0.13);
+  --market-up: #FF2E7E;
+  --market-up-bg: rgba(255, 46, 126, 0.14);
+  --market-down: #00E5A0;
+  --market-down-bg: rgba(0, 229, 160, 0.14);
 }
 
 * {
@@ -104,12 +114,12 @@ body {
 }
 
 .font-mono-num {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-variant-numeric: tabular-nums;
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 .tabular-nums {
-  font-variant-numeric: tabular-nums;
+  font-variant-numeric: tabular-nums lining-nums;
 }
 
 @keyframes flash-up {

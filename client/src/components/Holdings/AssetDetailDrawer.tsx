@@ -48,7 +48,7 @@ interface AssetDetailDrawerProps {
   }) => Promise<void>;
 }
 
-const RANGES: HistoryRange[] = ['1D', '1W', '1M', '3M', '1Y'];
+const RANGES: HistoryRange[] = ['1D', '1W', '1M', '3M', '1Y', 'ALL'];
 
 export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
   holding,

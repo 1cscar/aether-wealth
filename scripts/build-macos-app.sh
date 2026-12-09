@@ -36,14 +36,13 @@ cp -R "$PROJECT_ROOT/server/dist" "$EMBED_APP_DIR/server/dist"
 cp "$PROJECT_ROOT/server/package.json" "$EMBED_APP_DIR/server/package.json"
 cp -R "$PROJECT_ROOT/client/dist" "$EMBED_APP_DIR/client/dist"
 
-# Install only production server dependencies cleanly
 if [ -d "$PROJECT_ROOT/server/node_modules" ]; then
   npm --prefix "$EMBED_APP_DIR/server" install --omit=dev --silent >/dev/null 2>&1 || cp -R "$PROJECT_ROOT/server/node_modules" "$EMBED_APP_DIR/server/node_modules"
 else
   npm --prefix "$EMBED_APP_DIR/server" install --omit=dev --silent
 fi
 
-# 3. Write Info.plist
+# 3. Write Info.plist (v1.1.0)
 cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -66,9 +65,9 @@ cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
-  <string>1.0.0</string>
+  <string>1.1.0</string>
   <key>CFBundleVersion</key>
-  <string>1</string>
+  <string>2</string>
   <key>LSMinimumSystemVersion</key>
   <string>12.0</string>
   <key>NSHighResolutionCapable</key>
@@ -77,39 +76,65 @@ cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
 </plist>
 EOF
 
-# 4. Write Portable Desktop App Launcher Executable
+# 4. Write Zero-Config Desktop App Launcher Executable (auto-provisions portable Node v22 if missing)
 cat > "$MACOS_DIR/AetherWealth" << 'EOF'
 #!/usr/bin/env bash
 export PATH="/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 
 BUNDLE_RES_DIR="$(cd "$(dirname "$0")/../Resources" && pwd)"
 APP_ROOT="$BUNDLE_RES_DIR/app"
+DATA_DIR="$HOME/Library/Application Support/AetherWealth"
+RUNTIME_NODE="$DATA_DIR/runtime/node/bin/node"
+mkdir -p "$DATA_DIR"
+export AETHER_DATA_DIR="$DATA_DIR"
 
-NODE_BIN="$(command -v node || true)"
-if [ -z "$NODE_BIN" ] && [ -x "/usr/local/bin/node" ]; then
-  NODE_BIN="/usr/local/bin/node"
-elif [ -z "$NODE_BIN" ] && [ -x "/opt/homebrew/bin/node" ]; then
-  NODE_BIN="/opt/homebrew/bin/node"
-fi
+check_node_ver() {
+  local bin="$1"
+  [ -x "$bin" ] || return 1
+  local maj
+  maj="$("$bin" -p "parseInt(process.versions.node.split('.')[0], 10)" 2>/dev/null || echo 0)"
+  [ "$maj" -ge 22 ]
+}
+
+NODE_BIN=""
+for candidate in "$RUNTIME_NODE" "$(command -v node || true)" "/usr/local/bin/node" "/opt/homebrew/bin/node"; do
+  if [ -n "$candidate" ] && check_node_ver "$candidate"; then
+    NODE_BIN="$candidate"
+    break
+  fi
+done
 
 if [ -z "$NODE_BIN" ]; then
-  osascript -e 'display alert "需要 Node.js (v22.5+)" message "請前往 https://nodejs.org 安裝 Node.js LTS 後再開啟 AetherWealth。"'
+  ARCH="$(uname -m)"
+  NODE_ARCH="x64"
+  if [ "$ARCH" = "arm64" ]; then
+    NODE_ARCH="arm64"
+  fi
+  NODE_VER="v22.14.0"
+  TAR_NAME="node-${NODE_VER}-darwin-${NODE_ARCH}.tar.gz"
+  TMP_TAR="$DATA_DIR/runtime/${TAR_NAME}"
+  mkdir -p "$DATA_DIR/runtime/node"
+  curl -fsSL "https://nodejs.org/dist/${NODE_VER}/${TAR_NAME}" -o "$TMP_TAR"
+  tar -xzf "$TMP_TAR" -C "$DATA_DIR/runtime/node" --strip-components=1
+  rm -f "$TMP_TAR"
+  NODE_BIN="$RUNTIME_NODE"
+fi
+
+if ! check_node_ver "$NODE_BIN"; then
+  osascript -e 'display alert "啟動失敗" message "無法自動取得 Node.js v22 執行環境，請檢查網路連線。"'
   exit 1
 fi
 
 PORT=4000
 URL="http://localhost:$PORT"
 HEALTH_URL="http://127.0.0.1:$PORT/health"
-DATA_DIR="$HOME/Library/Application Support/AetherWealth"
-mkdir -p "$DATA_DIR"
-export AETHER_DATA_DIR="$DATA_DIR"
 
 if ! curl -sf "$HEALTH_URL" >/dev/null 2>&1; then
   cd "$APP_ROOT/server"
   nohup "$NODE_BIN" "$APP_ROOT/server/dist/index.js" > "$DATA_DIR/server.log" 2>&1 &
   echo $! > "$DATA_DIR/server.pid"
 
-  for _ in $(seq 1 40); do
+  for _ in $(seq 1 45); do
     if curl -sf "$HEALTH_URL" >/dev/null 2>&1; then
       break
     fi
@@ -127,7 +152,6 @@ fi
 EOF
 chmod +x "$MACOS_DIR/AetherWealth"
 
-# Helper .command scripts for local convenience
 cat > "$PROJECT_ROOT/開啟瀏覽器連結.command" << 'EOF'
 #!/usr/bin/env bash
 export PATH="/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"

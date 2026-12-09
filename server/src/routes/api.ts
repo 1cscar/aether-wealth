@@ -1,11 +1,13 @@
 import os from 'node:os';
 import { Router } from 'express';
+import { localAccountStore } from '../auth/localAccountStore.js';
 import { repository } from '../db/repository.js';
 import { QuoteEngine } from '../engine/quoteEngine.js';
 import { lightsplitService } from '../integrations/lightsplit.js';
 import { resolveTradingViewLogo } from '../providers/tradingviewLogo.js';
-import { HistoryRange, makeQuoteKey } from '../providers/types.js';
+import { CurrencyCode, HistoryRange, makeQuoteKey } from '../providers/types.js';
 import { githubSync } from '../sync/githubSync.js';
+import { checkForUpdate, getCurrentVersion, performSelfUpdate } from '../updater/autoUpdater.js';
 
 export function createApiRouter(quoteEngine: QuoteEngine): Router {
   const router = Router();
@@ -212,8 +214,9 @@ export function createApiRouter(quoteEngine: QuoteEngine): Router {
       .filter((x) => x.pts.length > 0)
       .sort((a, b) => b.pts.length - a.pts.length)[0];
 
-    const toDisplay = (amt: number, quoteCurrency: 'TWD' | 'USD') => {
-      if (currency === quoteCurrency) return amt;
+    const toDisplay = (amt: number, quoteCurrency: CurrencyCode) => {
+      const normalizedQuote = quoteCurrency === 'USDT' ? 'USD' : quoteCurrency;
+      if (currency === normalizedQuote) return amt;
       return currency === 'TWD' ? amt * fxRate : amt / fxRate;
     };
 
@@ -266,7 +269,9 @@ export function createApiRouter(quoteEngine: QuoteEngine): Router {
       const label =
         range === '1D'
           ? d.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })
-          : d.toLocaleDateString('zh-TW', { month: '2-digit', day: '2-digit' });
+          : range === 'ALL'
+            ? `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}`
+            : d.toLocaleDateString('zh-TW', { month: '2-digit', day: '2-digit' });
 
       return {
         time: refPt.time,
@@ -480,6 +485,62 @@ export function createApiRouter(quoteEngine: QuoteEngine): Router {
   router.post('/account/logout', (_req, res) => {
     githubSync.logout();
     res.json(githubSync.getStatus());
+  });
+
+  // Local-Only Unique Account Auth (stored strictly on user's machine)
+  router.get('/local-auth/status', (_req, res) => {
+    res.json(localAccountStore.getStatus());
+  });
+
+  router.post('/local-auth/register', (req, res) => {
+    try {
+      const status = localAccountStore.register(req.body || {});
+      res.status(201).json(status);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : '註冊失敗' });
+    }
+  });
+
+  router.post('/local-auth/login', (req, res) => {
+    try {
+      const status = localAccountStore.login(req.body || {});
+      res.json(status);
+    } catch (err) {
+      res.status(401).json({ error: err instanceof Error ? err.message : '登入失敗' });
+    }
+  });
+
+  router.post('/local-auth/logout', (_req, res) => {
+    res.json(localAccountStore.logout());
+  });
+
+  router.put('/local-auth/profile', (req, res) => {
+    try {
+      const status = localAccountStore.updateProfile(req.body || {});
+      res.json(status);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : '更新個人資料失敗' });
+    }
+  });
+
+  // Version System & One-Click Self-Updater
+  router.get('/version/check', async (req, res) => {
+    const force = req.query.force === '1' || req.query.force === 'true';
+    const info = await checkForUpdate(force);
+    res.json(info);
+  });
+
+  router.get('/version/current', (_req, res) => {
+    res.json({ version: getCurrentVersion() });
+  });
+
+  router.post('/version/update', async (_req, res) => {
+    try {
+      const result = await performSelfUpdate();
+      res.json(result);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : '自動更新失敗' });
+    }
   });
 
   return router;

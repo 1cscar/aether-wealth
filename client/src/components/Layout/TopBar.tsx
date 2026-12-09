@@ -1,6 +1,6 @@
 import React from 'react';
-import { Cloud, Moon, Plus, Radio, RefreshCw, Smartphone, Sun, User } from 'lucide-react';
-import { AccountStatus, AppSettings, ColorScheme, CurrencyCode, NavTab } from '../../types';
+import { Moon, Plus, Radio, RefreshCw, Smartphone, Sun, User } from 'lucide-react';
+import { AppSettings, ColorScheme, CurrencyCode, LocalAuthStatus, NavTab } from '../../types';
 import { NAV_ITEMS } from './Sidebar';
 
 interface TopBarProps {
@@ -11,11 +11,10 @@ interface TopBarProps {
   wsConnected: boolean;
   measuredIntervalMs: number;
   isStandalone: boolean;
-  accountStatus: AccountStatus;
+  localAuth: LocalAuthStatus;
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onOpenAddModal: () => void;
   onOpenInstallModal: () => void;
-  onOpenAccountModal: () => void;
 }
 
 const TAB_TITLES: Record<NavTab, string> = {
@@ -24,7 +23,7 @@ const TAB_TITLES: Record<NavTab, string> = {
   transactions: '交易紀錄',
   analytics: '損益分析',
   expenses: '消費收支',
-  settings: '報價與設定',
+  settings: '帳戶與設定',
 };
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -35,11 +34,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   wsConnected,
   measuredIntervalMs,
   isStandalone,
-  accountStatus,
+  localAuth,
   onUpdateSettings,
   onOpenAddModal,
   onOpenInstallModal,
-  onOpenAccountModal,
 }) => {
   const toggleCurrency = (c: CurrencyCode) => {
     if (settings.display_currency !== c) {
@@ -63,7 +61,6 @@ export const TopBar: React.FC<TopBarProps> = ({
         className="sticky top-0 z-30 h-14 md:h-16 px-3.5 md:px-7 border-b border-hairline backdrop-blur-md flex items-center justify-between gap-2 pt-[env(safe-area-inset-top)]"
         style={{ backgroundColor: 'var(--bg-header)' }}
       >
-        {/* Left: Page Title & Live Badge */}
         <div className="flex items-center gap-2.5 min-w-0">
           <h1 className="text-[15px] md:text-[18px] font-semibold tracking-[-0.02em] text-ink truncate">
             {TAB_TITLES[activeTab]}
@@ -83,14 +80,12 @@ export const TopBar: React.FC<TopBarProps> = ({
           />
         </div>
 
-        {/* Right: FX, Theme Toggle, Currency Switch, Color Scheme, Install App, Add CTA */}
         <div className="flex items-center gap-1.5 md:gap-2.5 shrink-0">
           <div className="hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-surface-1 border border-hairline text-[12px] text-ink-subtle">
             <span>USD/TWD</span>
             <span className="font-mono-num text-ink-muted font-medium">{fxRate.toFixed(2)}</span>
           </div>
 
-          {/* Pure Black / Light Theme Toggle */}
           <button
             onClick={toggleTheme}
             title={settings.theme === 'black' ? '切換為白底模式' : '切換為純黑模式'}
@@ -109,7 +104,6 @@ export const TopBar: React.FC<TopBarProps> = ({
             )}
           </button>
 
-          {/* Display Currency Pill Toggle */}
           <div className="flex items-center p-0.5 rounded-full bg-surface-1 border border-hairline">
             {(['TWD', 'USD'] as CurrencyCode[]).map((c) => (
               <button
@@ -126,7 +120,6 @@ export const TopBar: React.FC<TopBarProps> = ({
             ))}
           </div>
 
-          {/* Color Convention Pill Toggle */}
           <button
             onClick={() => toggleColorScheme(settings.color_scheme === 'us' ? 'tw' : 'us')}
             title="切換漲跌顏色慣例"
@@ -138,33 +131,26 @@ export const TopBar: React.FC<TopBarProps> = ({
             </span>
           </button>
 
-          {/* Unified Account & Cloud Sync Button */}
+          {/* Local Account Avatar Shortcut -> Settings */}
           <button
-            onClick={onOpenAccountModal}
-            title="統一帳號登入與雲端同步"
-            className={`p-1.5 md:px-3 md:py-1.5 rounded-full border text-[12px] flex items-center gap-1.5 cursor-pointer transition-colors ${
-              accountStatus.loggedIn
-                ? 'bg-surface-2 hover:bg-surface-3 border-hairline text-ink'
-                : 'bg-surface-2 hover:bg-surface-3 border-hairline text-ink-muted hover:text-ink'
-            }`}
+            onClick={() => onSelectTab('settings')}
+            title="檢視本機帳戶與設定"
+            className="p-1.5 md:px-2.5 md:py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-[12px] text-ink flex items-center gap-1.5 cursor-pointer"
           >
-            {accountStatus.loggedIn && accountStatus.avatarUrl ? (
+            {localAuth.avatarDataUrl ? (
               <img
-                src={accountStatus.avatarUrl}
-                alt={accountStatus.username}
-                className="w-4 h-4 rounded-full"
+                src={localAuth.avatarDataUrl}
+                alt={localAuth.nickname}
+                className="w-4 h-4 rounded-full object-cover"
               />
-            ) : accountStatus.loggedIn ? (
-              <Cloud className="w-3.5 h-3.5 text-[var(--market-up)]" />
             ) : (
               <User className="w-3.5 h-3.5 text-accent" />
             )}
-            <span className="hidden lg:inline max-w-[96px] truncate">
-              {accountStatus.loggedIn ? accountStatus.username : '帳號同步'}
+            <span className="hidden lg:inline max-w-[84px] truncate">
+              {localAuth.nickname || localAuth.username}
             </span>
           </button>
 
-          {/* PWA Install Button */}
           {!isStandalone && (
             <button
               onClick={onOpenInstallModal}
@@ -176,7 +162,6 @@ export const TopBar: React.FC<TopBarProps> = ({
             </button>
           )}
 
-          {/* Primary Indigo Pill Action */}
           <button
             onClick={onOpenAddModal}
             className="flex items-center gap-1 px-3 py-1.5 md:px-3.5 md:py-2 rounded-full bg-accent hover:bg-accent-hover text-white text-[12.5px] md:text-[13px] font-medium transition-colors cursor-pointer shadow-[0_0_20px_rgba(94,106,210,0.22)]"
@@ -187,7 +172,6 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </header>
 
-      {/* Mobile Native-App Bottom Tab Bar */}
       <nav
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-hairline backdrop-blur-lg grid grid-cols-6 pt-1.5 pb-[calc(0.35rem+env(safe-area-inset-bottom))]"
         style={{ backgroundColor: 'var(--bg-nav-mobile)' }}

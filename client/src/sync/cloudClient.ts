@@ -105,7 +105,7 @@ function defaultSnapshot(): SyncSnapshot {
     categories: [
       { id: 'tw_stock', name: '台股', quote_provider: 'twse', default_currency: 'TWD', color: '#5e6ad2', is_enabled: 1, sort_order: 1, sync_id: 'cat:tw_stock', updated_at_ms: nowMs, deleted_at_ms: 0 },
       { id: 'us_stock', name: '美股', quote_provider: 'yahoo', default_currency: 'USD', color: '#38bdf8', is_enabled: 1, sort_order: 2, sync_id: 'cat:us_stock', updated_at_ms: nowMs, deleted_at_ms: 0 },
-      { id: 'crypto', name: '加密貨幣', quote_provider: 'binance', default_currency: 'USD', color: '#a78bfa', is_enabled: 1, sort_order: 3, sync_id: 'cat:crypto', updated_at_ms: nowMs, deleted_at_ms: 0 },
+      { id: 'crypto', name: '加密貨幣', quote_provider: 'binance', default_currency: 'USDT', color: '#a78bfa', is_enabled: 1, sort_order: 3, sync_id: 'cat:crypto', updated_at_ms: nowMs, deleted_at_ms: 0 },
       { id: 'cash', name: '現金與其他', quote_provider: 'manual', default_currency: 'TWD', color: '#949ba8', is_enabled: 1, sort_order: 4, sync_id: 'cat:cash', updated_at_ms: nowMs, deleted_at_ms: 0 },
     ],
     holdings: [],
@@ -712,7 +712,7 @@ export const cloudClient = {
               name: `${base} (Binance)`,
               categoryId: 'crypto',
               market: 'BINANCE',
-              currency: 'USD',
+              currency: 'USDT',
               price: Number(d.lastPrice),
               changePercent: Number(d.priceChangePercent),
               logo_url: `https://s3-symbol-logo.tradingview.com/crypto/XTVC${base}--big.svg`,
@@ -734,6 +734,7 @@ export const cloudClient = {
       '1M': { interval: '1d', limit: 30 },
       '3M': { interval: '1d', limit: 90 },
       '1Y': { interval: '1w', limit: 52 },
+      ALL: { interval: '1w', limit: 260 },
     };
     const cfg = mapping[range] || mapping['1M'];
     try {
@@ -749,7 +750,9 @@ export const cloudClient = {
           label:
             range === '1D'
               ? d.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })
-              : d.toLocaleDateString('zh-TW', { month: '2-digit', day: '2-digit' }),
+              : range === 'ALL'
+                ? `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}`
+                : d.toLocaleDateString('zh-TW', { month: '2-digit', day: '2-digit' }),
           close: Number(k[4]),
         };
       });

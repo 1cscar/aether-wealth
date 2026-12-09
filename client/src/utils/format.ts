@@ -11,16 +11,16 @@ export function formatMoney(
 ): string {
   const abs = Math.abs(value);
   const sign = value < 0 ? '-' : options?.showSign && value > 0 ? '+' : '';
+  const prefix = currency === 'TWD' ? 'NT$' : currency === 'USDT' ? 'USDT ' : '$';
 
   if (options?.compact && abs >= 1_000_000) {
-    const unit = currency === 'TWD' ? 'M' : 'M';
-    return `${sign}${currency === 'TWD' ? 'NT$' : '$'}${(abs / 1_000_000).toFixed(2)}${unit}`;
+    return `${sign}${prefix}${(abs / 1_000_000).toFixed(2)}M`;
   }
 
   let decimals = options?.decimals;
   if (decimals === undefined) {
     if (currency === 'TWD') {
-      decimals = abs >= 1000 ? 0 : abs >= 10 ? 2 : 2;
+      decimals = abs >= 1000 ? 0 : 2;
     } else {
       decimals = abs >= 100 ? 2 : abs >= 1 ? 2 : 4;
     }
@@ -31,7 +31,6 @@ export function formatMoney(
     maximumFractionDigits: decimals,
   }).format(abs);
 
-  const prefix = currency === 'TWD' ? 'NT$' : '$';
   return `${sign}${prefix}${formatted}`;
 }
 
@@ -47,7 +46,8 @@ export function formatUnitPrice(price: number, currency: CurrencyCode): string {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   }).format(price);
-  return `${currency === 'TWD' ? 'NT$' : '$'}${formatted}`;
+  const prefix = currency === 'TWD' ? 'NT$' : currency === 'USDT' ? 'USDT ' : '$';
+  return `${prefix}${formatted}`;
 }
 
 export function formatQuantity(qty: number): string {

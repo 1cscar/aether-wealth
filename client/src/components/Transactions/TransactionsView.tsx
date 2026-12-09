@@ -26,7 +26,7 @@ interface TransactionsViewProps {
 const TX_BADGE: Record<string, { label: string; color: string }> = {
   buy: { label: '買入', color: '#5e6ad2' },
   sell: { label: '賣出', color: '#f59e0b' },
-  dividend: { label: '股利', color: '#27c281' },
+  dividend: { label: '股利', color: 'var(--market-up)' },
 };
 
 export const TransactionsView: React.FC<TransactionsViewProps> = ({

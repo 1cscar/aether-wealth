@@ -108,7 +108,7 @@ export class BinanceProvider {
             dayHigh: Number(data.highPrice),
             dayLow: Number(data.lowPrice),
             volume: Number(data.volume),
-            currency: 'USD',
+            currency: target.currency || 'USDT',
             provider: 'binance',
             updatedAt: Date.now(),
             isLiveStream: true,
@@ -193,7 +193,7 @@ export class BinanceProvider {
             dayHigh: high,
             dayLow: low,
             volume,
-            currency: 'USD',
+            currency: target.currency || 'USDT',
             provider: 'binance',
             updatedAt: now,
             sourceTimestamp: Number(d.E || now),
@@ -218,7 +218,7 @@ export class BinanceProvider {
             dayHigh: cached?.high,
             dayLow: cached?.low,
             volume: cached?.volume,
-            currency: 'USD',
+            currency: target.currency || 'USDT',
             provider: 'binance',
             updatedAt: now,
             sourceTimestamp: Number(d.T || d.E || now),
@@ -256,6 +256,7 @@ export class BinanceProvider {
       '1M': { interval: '1d', limit: 30 },
       '3M': { interval: '1d', limit: 90 },
       '1Y': { interval: '1w', limit: 52 },
+      ALL: { interval: '1w', limit: 260 },
     };
     const cfg = mapping[range] || mapping['1M'];
     const url = `https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(sym)}&interval=${cfg.interval}&limit=${cfg.limit}`;
@@ -268,7 +269,9 @@ export class BinanceProvider {
       const label =
         range === '1D'
           ? d.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })
-          : d.toLocaleDateString('zh-TW', { month: '2-digit', day: '2-digit' });
+          : range === 'ALL'
+            ? `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}`
+            : d.toLocaleDateString('zh-TW', { month: '2-digit', day: '2-digit' });
       return {
         time,
         label,
@@ -303,7 +306,7 @@ export class BinanceProvider {
             name: item.name,
             categoryId: 'crypto',
             market: 'BINANCE',
-            currency: 'USD',
+            currency: 'USDT',
             price: Number(d.lastPrice),
             changePercent: Number(d.priceChangePercent),
           };

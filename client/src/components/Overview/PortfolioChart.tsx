@@ -9,24 +9,33 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { CurrencyCode, HistoryRange, PortfolioHistoryPoint, RuntimeMode, ThemeMode } from '../../types';
-import { formatMoney } from '../../utils/format';
-import { getChartTheme } from '../../utils/theme';
+import { ColorScheme, CurrencyCode, HistoryRange, PortfolioHistoryPoint, RuntimeMode, ThemeMode } from '../../types';
+import { formatMoney, formatPercent } from '../../utils/format';
+import { getChartTheme, getMarketColors, getNumFontFamily } from '../../utils/theme';
 
 interface PortfolioChartProps {
   currency: CurrencyCode;
   theme: ThemeMode;
+  colorScheme: ColorScheme;
   runtimeMode: RuntimeMode;
   liveNetWorth: number;
   liveCost: number;
   holdingSignature: string;
 }
 
-const RANGES: HistoryRange[] = ['1D', '1W', '1M', '3M', '1Y'];
+const RANGES: Array<{ id: HistoryRange; label: string }> = [
+  { id: '1D', label: '1D' },
+  { id: '1W', label: '1W' },
+  { id: '1M', label: '1M' },
+  { id: '3M', label: '3M' },
+  { id: '1Y', label: '1Y' },
+  { id: 'ALL', label: 'ALL' },
+];
 
 export const PortfolioChart: React.FC<PortfolioChartProps> = ({
   currency,
   theme,
+  colorScheme,
   runtimeMode,
   liveNetWorth,
   liveCost,
@@ -36,6 +45,8 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
   const [points, setPoints] = useState<PortfolioHistoryPoint[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const ct = getChartTheme(theme);
+  const mc = getMarketColors(theme, colorScheme);
+  const numFont = getNumFontFamily();
 
   useEffect(() => {
     if (runtimeMode === 'cloud') {
@@ -77,6 +88,13 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
     return copy;
   }, [points, liveNetWorth, liveCost]);
 
+  const rangeStartVal = displayPoints.length > 0 ? displayPoints[0].value : liveNetWorth;
+  const rangeEndVal = displayPoints.length > 0 ? displayPoints[displayPoints.length - 1].value : liveNetWorth;
+  const rangeDelta = rangeEndVal - rangeStartVal;
+  const rangePct = rangeStartVal > 0 ? (rangeDelta / rangeStartVal) * 100 : 0;
+  const isRangeUp = rangeDelta >= 0;
+  const lineColor = isRangeUp ? mc.up : mc.down;
+
   const minVal = displayPoints.length
     ? Math.min(...displayPoints.map((p) => Math.min(p.value, p.cost))) * 0.985
     : 0;
@@ -88,10 +106,24 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
     <div className="surface-card p-5 md:p-6 flex flex-col">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4 md:mb-5">
         <div>
-          <h2 className="text-[15px] font-medium text-ink tracking-[-0.01em]">
-            投組淨值歷史走勢
-          </h2>
-          <p className="text-[12px] text-ink-subtle mt-0.5">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h2 className="text-[15px] font-medium text-ink tracking-[-0.01em]">
+              投組淨值歷史走勢
+            </h2>
+            {displayPoints.length > 0 && (
+              <span
+                className="px-2.5 py-0.5 rounded-full text-[12px] font-mono-num font-medium"
+                style={{
+                  color: isRangeUp ? 'var(--market-up)' : 'var(--market-down)',
+                  backgroundColor: isRangeUp ? 'var(--market-up-bg)' : 'var(--market-down-bg)',
+                }}
+              >
+                {range === 'ALL' ? 'All Time' : range} {formatMoney(rangeDelta, currency, { showSign: true })} (
+                {formatPercent(rangePct)})
+              </span>
+            )}
+          </div>
+          <p className="text-[12px] text-ink-subtle mt-1">
             實線為即時整合市值，虛線為總投入成本基準
           </p>
         </div>
@@ -99,15 +131,15 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
         <div className="flex items-center p-0.5 rounded-full bg-canvas border border-hairline">
           {RANGES.map((r) => (
             <button
-              key={r}
-              onClick={() => setRange(r)}
+              key={r.id}
+              onClick={() => setRange(r.id)}
               className={`px-2.5 md:px-3 py-1 rounded-full text-[11.5px] md:text-[12px] font-mono-num transition-colors cursor-pointer ${
-                range === r
-                  ? 'bg-surface-3 text-ink border border-hairline-strong'
+                range === r.id
+                  ? 'bg-surface-3 text-ink border border-hairline-strong font-medium'
                   : 'text-ink-subtle hover:text-ink-muted border border-transparent'
               }`}
             >
-              {r}
+              {r.label}
             </button>
           ))}
         </div>
@@ -126,16 +158,16 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={displayPoints} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
               <defs>
-                <linearGradient id="netWorthGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={ct.accent} stopOpacity={0.3} />
-                  <stop offset="100%" stopColor={ct.accent} stopOpacity={0.0} />
+                <linearGradient id="netWorthRangeGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={lineColor} stopOpacity={0.28} />
+                  <stop offset="100%" stopColor={lineColor} stopOpacity={0.0} />
                 </linearGradient>
               </defs>
               <CartesianGrid stroke={ct.grid} strokeDasharray="3 3" vertical={false} />
               <XAxis
                 dataKey="label"
                 stroke={ct.axisTick}
-                tick={{ fill: ct.axisTick, fontSize: 11 }}
+                tick={{ fill: ct.axisTick, fontSize: 11, fontFamily: numFont }}
                 tickLine={false}
                 axisLine={false}
                 minTickGap={28}
@@ -143,7 +175,7 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
               <YAxis
                 domain={[minVal, maxVal]}
                 stroke={ct.axisTick}
-                tick={{ fill: ct.axisTick, fontSize: 11, fontFamily: 'JetBrains Mono' }}
+                tick={{ fill: ct.axisTick, fontSize: 11, fontFamily: numFont }}
                 tickLine={false}
                 axisLine={false}
                 width={68}
@@ -156,6 +188,7 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
                   borderRadius: '10px',
                   fontSize: '12px',
                   color: ct.tooltipText,
+                  fontFamily: numFont,
                 }}
                 formatter={(val: number, name: string) => [
                   formatMoney(val, currency),
@@ -172,9 +205,9 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
               <Area
                 type="monotone"
                 dataKey="value"
-                stroke={ct.accent}
+                stroke={lineColor}
                 strokeWidth={2}
-                fill="url(#netWorthGrad)"
+                fill="url(#netWorthRangeGrad)"
                 isAnimationActive={false}
               />
             </AreaChart>

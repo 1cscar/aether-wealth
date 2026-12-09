@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Sidebar } from './components/Layout/Sidebar';
 import { TopBar } from './components/Layout/TopBar';
+import { UpdateBanner } from './components/Layout/UpdateBanner';
 import { InstallAppModal } from './components/Layout/InstallAppModal';
 import { AccountSyncModal } from './components/Account/AccountSyncModal';
+import { LocalAuthGate } from './components/Auth/LocalAuthGate';
 import { HeroNetWorth } from './components/Overview/HeroNetWorth';
 import { PortfolioChart } from './components/Overview/PortfolioChart';
 import { AllocationChart } from './components/Overview/AllocationChart';
@@ -17,7 +19,8 @@ import { SettingsView } from './components/Settings/SettingsView';
 import { useQuoteStream } from './hooks/useQuoteStream';
 import { usePortfolio } from './hooks/usePortfolio';
 import { usePwaInstall } from './hooks/usePwaInstall';
-import { EnrichedHolding, Holding, NavTab, RuntimeMode } from './types';
+import { useLocalAuth } from './hooks/useLocalAuth';
+import { EnrichedHolding, Holding, NavTab, RuntimeMode, VersionCheckResult } from './types';
 
 export function App() {
   const [runtimeMode, setRuntimeMode] = useState<RuntimeMode>('detecting');
@@ -29,6 +32,8 @@ export function App() {
   const [editingHolding, setEditingHolding] = useState<EnrichedHolding | null>(null);
   const [installModalOpen, setInstallModalOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [versionInfo, setVersionInfo] = useState<VersionCheckResult | null>(null);
+  const [updateBannerDismissed, setUpdateBannerDismissed] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 768 && window.innerWidth < 1280 : false,
   );
@@ -77,6 +82,7 @@ export function App() {
     settings,
     summary,
     accountStatus,
+    toDisplay,
     updateSettings,
     addHolding,
     updateHolding,
@@ -90,6 +96,37 @@ export function App() {
     syncAccountNow,
     logoutAccount,
   } = usePortfolio(runtimeMode, setRuntimeMode, quotes, sparklines, fxRate);
+
+  const {
+    authStatus: localAuth,
+    authLoading,
+    registerLocal,
+    loginLocal,
+    logoutLocal,
+    updateProfile,
+  } = useLocalAuth(runtimeMode);
+
+  const checkVersion = useCallback(
+    async (force = false) => {
+      if (runtimeMode !== 'server') return;
+      try {
+        const res = await fetch(`/api/version/check${force ? '?force=1' : ''}`);
+        if (res.ok) {
+          const data = (await res.json()) as VersionCheckResult;
+          setVersionInfo(data);
+        }
+      } catch {
+        // ignore offline check
+      }
+    },
+    [runtimeMode],
+  );
+
+  useEffect(() => {
+    if (runtimeMode === 'server') {
+      checkVersion(false);
+    }
+  }, [runtimeMode, checkVersion]);
 
   useEffect(() => {
     setHoldingsForStream(holdings);
@@ -115,6 +152,24 @@ export function App() {
     setModalOpen(true);
   };
 
+  if (authLoading || runtimeMode === 'detecting') {
+    return (
+      <div className="min-h-screen bg-canvas text-ink flex items-center justify-center text-[13px] text-ink-subtle">
+        正在啟動 AetherWealth 並驗證本機帳戶...
+      </div>
+    );
+  }
+
+  if (!localAuth.loggedIn) {
+    return (
+      <LocalAuthGate
+        authStatus={localAuth}
+        onRegister={registerLocal}
+        onLogin={loginLocal}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen flex bg-canvas text-ink">
       <Sidebar
@@ -128,6 +183,14 @@ export function App() {
       />
 
       <div className="flex-1 flex flex-col min-w-0 pb-24 md:pb-0">
+        {!updateBannerDismissed && (
+          <UpdateBanner
+            versionInfo={versionInfo}
+            runtimeMode={runtimeMode}
+            onDismiss={() => setUpdateBannerDismissed(true)}
+          />
+        )}
+
         <TopBar
           activeTab={activeTab}
           onSelectTab={setActiveTab}
@@ -136,33 +199,13 @@ export function App() {
           wsConnected={wsConnected}
           measuredIntervalMs={measuredIntervalMs}
           isStandalone={pwa.isStandalone}
-          accountStatus={accountStatus}
+          localAuth={localAuth}
           onUpdateSettings={updateSettings}
           onOpenAddModal={openAddModal}
           onOpenInstallModal={() => setInstallModalOpen(true)}
-          onOpenAccountModal={() => setAccountModalOpen(true)}
         />
 
         <main className="flex-1 p-3.5 md:p-6 lg:p-7 max-w-[1440px] w-full mx-auto space-y-5 md:space-y-6">
-          {runtimeMode === 'cloud' && !accountStatus.loggedIn && enrichedHoldings.length === 0 && !loading && (
-            <div className="surface-card p-5 flex flex-wrap items-center justify-between gap-3 border-accent/40">
-              <div>
-                <div className="text-[14px] font-semibold text-ink">
-                  歡迎使用手機／雲端同步版 AetherWealth
-                </div>
-                <div className="text-[12.5px] text-ink-subtle mt-0.5">
-                  登入與電腦版相同的 GitHub 帳號，立即同步您的持倉資產、交易紀錄與收支！
-                </div>
-              </div>
-              <button
-                onClick={() => setAccountModalOpen(true)}
-                className="px-4 py-2 rounded-full bg-accent hover:bg-accent-hover text-white text-[12.5px] font-medium cursor-pointer"
-              >
-                登入統一帳號同步
-              </button>
-            </div>
-          )}
-
           {loading ? (
             <div className="h-64 flex items-center justify-center text-[13px] text-ink-subtle">
               正在載入資產組合與即時報價引擎...
@@ -180,6 +223,8 @@ export function App() {
 
                   <LiveTickerStrip
                     holdings={enrichedHoldings}
+                    currency={settings.display_currency}
+                    toDisplay={(amt, from) => toDisplay(amt, from, settings.display_currency)}
                     directions={directions}
                     onSelectHolding={(h) => setDrawerHoldingId(h.id)}
                   />
@@ -189,6 +234,7 @@ export function App() {
                       <PortfolioChart
                         currency={settings.display_currency}
                         theme={settings.theme}
+                        colorScheme={settings.color_scheme}
                         runtimeMode={runtimeMode}
                         liveNetWorth={summary.totalNetWorth}
                         liveCost={summary.totalCost}
@@ -222,6 +268,7 @@ export function App() {
                       holdings={enrichedHoldings}
                       categories={categories}
                       currency={settings.display_currency}
+                      toDisplay={(amt, from) => toDisplay(amt, from, settings.display_currency)}
                       directions={directions}
                       selectedCategory={selectedCategory}
                       onSelectCategory={setSelectedCategory}
@@ -239,6 +286,7 @@ export function App() {
                   holdings={enrichedHoldings}
                   categories={categories}
                   currency={settings.display_currency}
+                  toDisplay={(amt, from) => toDisplay(amt, from, settings.display_currency)}
                   directions={directions}
                   selectedCategory={selectedCategory}
                   onSelectCategory={setSelectedCategory}
@@ -285,11 +333,23 @@ export function App() {
                   providerHealth={providerHealth}
                   wsConnected={wsConnected}
                   measuredIntervalMs={measuredIntervalMs}
+                  localAuth={localAuth}
+                  accountStatus={accountStatus}
+                  versionInfo={versionInfo}
+                  runtimeMode={runtimeMode}
                   onUpdateSettings={updateSettings}
                   onCreateCategory={createCategory}
+                  onUpdateLocalProfile={updateProfile}
+                  onLogoutLocal={logoutLocal}
+                  onCheckUpdate={() => checkVersion(true)}
+                  onTriggerUpdate={async () => {
+                    await fetch('/api/version/update', { method: 'POST' });
+                    setTimeout(() => window.location.reload(), 2000);
+                  }}
                   onResetDemo={resetDemoData}
                   onClearAll={clearAllData}
                   onOpenInstallModal={() => setInstallModalOpen(true)}
+                  onOpenCloudSyncModal={() => setAccountModalOpen(true)}
                 />
               )}
             </>
@@ -315,6 +375,8 @@ export function App() {
         runtimeMode={runtimeMode}
         editingHolding={editingHolding}
         categories={categories}
+        fxRate={fxRate}
+        displayCurrency={settings.display_currency}
         onClose={() => setModalOpen(false)}
         onSaveNew={addHolding}
         onSaveEdit={updateHolding}

@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { LiveQuote } from '../providers/types.js';
+import type { CurrencyCode, LiveQuote } from '../providers/types.js';
 import type { SyncCategory, SyncHolding, SyncQuoteEntry, SyncSettingEntry, SyncSnapshot, SyncTransaction } from '../sync/mergeEngine.js';
 import { db, ensureDefaultCategoriesAndSettings, seedDemoData } from './database.js';
 
@@ -7,7 +7,7 @@ export interface AssetCategory {
   id: string;
   name: string;
   quote_provider: 'twse' | 'yahoo' | 'binance' | 'manual';
-  default_currency: 'TWD' | 'USD';
+  default_currency: CurrencyCode;
   color: string;
   is_enabled: number;
   sort_order: number;
@@ -19,7 +19,7 @@ export interface Holding {
   display_name: string;
   category_id: string;
   market: string;
-  quote_currency: 'TWD' | 'USD';
+  quote_currency: CurrencyCode;
   quantity: number;
   avg_cost: number;
   manual_price: number | null;
@@ -52,7 +52,7 @@ export interface Transaction {
   unit_price: number;
   fee: number;
   total_amount: number;
-  currency: 'TWD' | 'USD';
+  currency: CurrencyCode;
   expense_category: string | null;
   note: string;
   tx_date: string;
@@ -91,7 +91,7 @@ export const repository = {
     id: string;
     name: string;
     quote_provider: 'twse' | 'yahoo' | 'binance' | 'manual';
-    default_currency: 'TWD' | 'USD';
+    default_currency: CurrencyCode;
     color: string;
   }): AssetCategory {
     const cleanId = input.id.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
@@ -118,7 +118,7 @@ export const repository = {
     display_name: string;
     category_id: string;
     market?: string;
-    quote_currency?: 'TWD' | 'USD';
+    quote_currency?: CurrencyCode;
     quantity: number;
     avg_cost: number;
     manual_price?: number | null;
@@ -238,7 +238,7 @@ export const repository = {
       manual_price: number | null;
       logo_url: string;
       notes: string;
-      quote_currency: 'TWD' | 'USD';
+      quote_currency: CurrencyCode;
     }>,
   ): Holding | undefined {
     const existing = this.getHolding(id);
@@ -309,7 +309,7 @@ export const repository = {
     unit_price?: number;
     fee?: number;
     total_amount?: number;
-    currency: 'TWD' | 'USD';
+    currency: CurrencyCode;
     expense_category?: string | null;
     note?: string;
     tx_date?: string;
