@@ -30,6 +30,7 @@ export const LocalAuthGate: React.FC<LocalAuthGateProps> = ({
   const urlSpace = urlParams?.get('space')?.trim() || '';
 
   const isRegister = !authStatus.hasAccount;
+  const requiresPassword = isRegister || authStatus.hasPassword !== false;
   const [username, setUsername] = useState(authStatus.username || urlUsername);
   const [nickname, setNickname] = useState(urlUsername);
   const [password, setPassword] = useState('');
@@ -193,17 +194,19 @@ export const LocalAuthGate: React.FC<LocalAuthGateProps> = ({
             </div>
           )}
 
-          <div>
-            <label className="block text-[12px] text-ink-subtle mb-1.5">密碼</label>
-            <input
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="請輸入密碼（至少 4 碼）"
-              className="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-hairline focus:border-accent outline-none text-[13.5px] text-ink"
-            />
-          </div>
+          {requiresPassword && (
+            <div>
+              <label className="block text-[12px] text-ink-subtle mb-1.5">密碼</label>
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="請輸入密碼（至少 4 碼）"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-canvas border border-hairline focus:border-accent outline-none text-[13.5px] text-ink"
+              />
+            </div>
+          )}
 
           {isRegister && (
             <div>
@@ -232,7 +235,13 @@ export const LocalAuthGate: React.FC<LocalAuthGateProps> = ({
           >
             {isRegister ? <UserCheck className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
             <span>
-              {submitting ? '驗證中...' : isRegister ? '建立本機帳號並進入系統' : '登入進入系統'}
+              {submitting
+                ? '驗證中...'
+                : isRegister
+                  ? '建立本機帳號並進入系統'
+                  : !requiresPassword
+                    ? '以專屬連結重新進入'
+                    : '登入進入系統'}
             </span>
           </button>
         </form>

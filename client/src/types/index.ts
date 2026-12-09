@@ -188,6 +188,7 @@ export type RuntimeMode = 'detecting' | 'server' | 'cloud';
 export interface LocalAuthStatus {
   hasAccount: boolean;
   loggedIn: boolean;
+  hasPassword?: boolean;
   accountId: string;
   spaceId: string;
   username: string;

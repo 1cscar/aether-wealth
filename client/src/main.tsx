@@ -2,6 +2,9 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App.tsx';
+import { bootstrapPairingFromUrl } from './sync/cloudClient';
+
+bootstrapPairingFromUrl();
 
 // Detect Apple vs Windows/Other for adaptive numeric typography
 const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';

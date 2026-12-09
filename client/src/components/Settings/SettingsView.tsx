@@ -568,13 +568,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="flex items-center justify-between">
             <div className="text-[14px] font-medium text-ink">系統版本資訊</div>
             <span className="px-2.5 py-0.5 rounded-full text-[11.5px] font-mono-num bg-surface-2 border border-hairline text-ink-muted">
-              v{versionInfo?.currentVersion || '1.1.1'}
+              v{versionInfo?.currentVersion || '1.1.2'}
             </span>
           </div>
           <div className="text-[12px] text-ink-subtle">
             {versionInfo?.hasUpdate
               ? `發現新版本 v${versionInfo.latestVersion}，點擊即可自動下載並重啟更新`
-              : `目前已是最新版本（v${versionInfo?.currentVersion || '1.1.1'}）`}
+              : `目前已是最新版本（v${versionInfo?.currentVersion || '1.1.2'}）`}
           </div>
           <div className="flex flex-wrap gap-2">
             {versionInfo?.hasUpdate ? (

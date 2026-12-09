@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -12,7 +12,7 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
-import { buildPersonalCloudUrl } from '../../sync/cloudClient';
+import { buildPersonalCloudUrl, cloudClient } from '../../sync/cloudClient';
 import { AccountStatus, LocalAuthStatus, RuntimeMode } from '../../types';
 import { formatRelativeTime } from '../../utils/format';
 
@@ -44,6 +44,21 @@ export const AccountSyncModal: React.FC<AccountSyncModalProps> = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [pairingUrl, setPairingUrl] = useState('');
+
+  useEffect(() => {
+    if (!open) return;
+    if (runtimeMode === 'cloud') {
+      setPairingUrl(cloudClient.buildPairingUrl(localAuth));
+      return;
+    }
+    fetch('/api/account/pairing-link')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.pairingUrl) setPairingUrl(d.pairingUrl);
+      })
+      .catch(() => {});
+  }, [open, runtimeMode, localAuth, accountStatus.loggedIn, accountStatus.lastSyncedAt]);
 
   if (!open) return null;
 
@@ -74,7 +89,7 @@ export const AccountSyncModal: React.FC<AccountSyncModalProps> = ({
     }
   };
 
-  const personalCloudUrl = buildPersonalCloudUrl(localAuth.username, localAuth.spaceId);
+  const personalCloudUrl = pairingUrl || buildPersonalCloudUrl(localAuth.username, localAuth.spaceId);
 
   const copyCloudUrl = async () => {
     try {
@@ -259,7 +274,7 @@ export const AccountSyncModal: React.FC<AccountSyncModalProps> = ({
           {/* Personal 24/7 Phone Cloud Link */}
           <div className="pt-3 border-t border-hairline space-y-2">
             <div className="text-[12px] font-medium text-ink-subtle">
-              您的專屬手機／平板 24 小時雲端連結（依 @{localAuth.username || 'user'} 產生）：
+              您的專屬手機／平板 24 小時自動登入與同步連結（依 @{localAuth.username || 'user'} 產生）：
             </div>
             <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface-2 border border-hairline">
               <span className="font-mono-num text-[12px] text-ink truncate">{personalCloudUrl}</span>
@@ -273,7 +288,7 @@ export const AccountSyncModal: React.FC<AccountSyncModalProps> = ({
                   </>
                 ) : (
                   <>
-                    <Copy className="w-3 h-3" /> 複製
+                    <Copy className="w-3 h-3" /> 複製自動登入同步連結
                   </>
                 )}
               </button>

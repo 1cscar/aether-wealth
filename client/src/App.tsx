@@ -384,11 +384,14 @@ export function App() {
 
       <InstallAppModal
         open={installModalOpen}
+        runtimeMode={runtimeMode}
         canNativeInstall={pwa.canNativeInstall}
         isIos={pwa.isIos}
         isStandalone={pwa.isStandalone}
         localAuth={localAuth}
+        accountStatus={accountStatus}
         onPromptInstall={pwa.promptInstall}
+        onOpenCloudSyncModal={() => setAccountModalOpen(true)}
         onClose={() => setInstallModalOpen(false)}
       />
 

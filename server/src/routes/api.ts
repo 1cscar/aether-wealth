@@ -1,6 +1,7 @@
 import os from 'node:os';
 import { Router } from 'express';
 import { localAccountStore } from '../auth/localAccountStore.js';
+import { loadCredentials } from '../auth/credentialStore.js';
 import { repository } from '../db/repository.js';
 import { QuoteEngine } from '../engine/quoteEngine.js';
 import { lightsplitService } from '../integrations/lightsplit.js';
@@ -461,6 +462,61 @@ export function createApiRouter(quoteEngine: QuoteEngine): Router {
   // Unified Account & Conflict-Free Cloud Sync (Encrypted local credential vault)
   router.get('/account/status', (_req, res) => {
     res.json(githubSync.getStatus());
+  });
+
+  router.get('/account/pairing-link', (_req, res) => {
+    const local = localAccountStore.getStatus();
+    const creds = loadCredentials();
+    const u = local.username || 'user';
+    const s = local.spaceId || 'default';
+
+    const rawSnap = repository.exportSyncSnapshot(quoteEngine.getAllQuotes(), quoteEngine.getFxRate());
+    const activeKeys = new Set(
+      rawSnap.holdings
+        .filter((h) => h.deleted_at_ms === 0)
+        .map((h) => makeQuoteKey(h.category_id, h.symbol)),
+    );
+    const compactQuoteCache: typeof rawSnap.quoteCache = {};
+    for (const [k, q] of Object.entries(rawSnap.quoteCache || {})) {
+      if (activeKeys.has(k)) {
+        compactQuoteCache[k] = q;
+      }
+    }
+    const compactSnap = { ...rawSnap, quoteCache: compactQuoteCache };
+    const snapJsonLen = Buffer.byteLength(JSON.stringify(compactSnap), 'utf8');
+
+    const payload: Record<string, unknown> = {
+      v: 1,
+      u,
+      n: local.nickname || u,
+      s,
+    };
+    if (local.avatarDataUrl && local.avatarDataUrl.length <= 300) {
+      payload.a = local.avatarDataUrl;
+    }
+    if (creds?.token && creds?.gistId) {
+      payload.g = {
+        t: creds.token,
+        id: creds.gistId,
+        gu: creds.username,
+        gn: creds.name,
+        ga: creds.avatarUrl,
+      };
+    }
+    if (!creds?.token || !creds?.gistId || snapJsonLen <= 10000) {
+      payload.snap = compactSnap;
+    }
+
+    const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+    const params = new URLSearchParams({ u, space: s });
+    const baseUrl = `https://1cscar.github.io/aether-wealth/?${params.toString()}`;
+
+    res.json({
+      baseUrl,
+      pairingUrl: `${baseUrl}#pair=${encoded}`,
+      hasCloudSync: Boolean(creds?.token && creds?.gistId),
+      holdingsCount: rawSnap.holdings.filter((h) => h.deleted_at_ms === 0).length,
+    });
   });
 
   router.post('/account/login', async (req, res) => {

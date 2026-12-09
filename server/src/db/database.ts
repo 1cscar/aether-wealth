@@ -305,4 +305,10 @@ export function seedDemoData(force = false): void {
   backfillSyncMeta();
 }
 
-seedDemoData(false);
+export function initDatabase(): void {
+  ensureDefaultCategoriesAndSettings();
+  db.prepare(`UPDATE holdings SET quote_currency = 'USDT' WHERE category_id = 'crypto' AND quote_currency = 'USD'`).run();
+  backfillSyncMeta();
+}
+
+initDatabase();

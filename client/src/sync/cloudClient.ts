@@ -42,6 +42,116 @@ export function buildPersonalCloudUrl(username?: string, spaceId?: string): stri
   return `${CLOUD_APP_URL}?${params.toString()}`;
 }
 
+export function encodeBase64UrlUtf8(str: string): string {
+  const bytes = new TextEncoder().encode(str);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+export function decodeBase64UrlUtf8(b64url: string): string {
+  const b64 = b64url.replace(/-/g, '+').replace(/_/g, '/');
+  const pad = b64.length % 4 === 0 ? '' : '='.repeat(4 - (b64.length % 4));
+  const binary = atob(b64 + pad);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+interface PairingPayload {
+  v: number;
+  u: string;
+  n?: string;
+  a?: string;
+  s: string;
+  g?: {
+    t: string;
+    id: string;
+    gu?: string;
+    gn?: string;
+    ga?: string;
+  };
+  snap?: SyncSnapshot;
+}
+
+export function bootstrapPairingFromUrl(): boolean {
+  if (typeof window === 'undefined') return false;
+  const hash = window.location.hash || '';
+  if (!hash.includes('pair=')) return false;
+  const match = hash.match(/[#&]pair=([^&]+)/);
+  if (!match || !match[1]) return false;
+
+  try {
+    const json = decodeBase64UrlUtf8(match[1]);
+    const payload = JSON.parse(json) as PairingPayload;
+    if (!payload || payload.v !== 1 || !payload.u || !payload.s) return false;
+
+    setActiveSpaceId(payload.s);
+
+    const accountKey = `aetherwealth_local_account_v1:${payload.s}`;
+    let existing: Record<string, unknown> | null = null;
+    try {
+      const rawAcc = localStorage.getItem(accountKey);
+      existing = rawAcc ? (JSON.parse(rawAcc) as Record<string, unknown>) : null;
+    } catch {
+      existing = null;
+    }
+
+    const nextAccount = {
+      accountId: (existing?.accountId as string) || `paired_${payload.s}`,
+      spaceId: payload.s,
+      username: payload.u,
+      nickname: payload.n || (existing?.nickname as string) || payload.u,
+      avatarDataUrl: payload.a || (existing?.avatarDataUrl as string) || '',
+      passwordHash: (existing?.passwordHash as string) || '',
+      loggedIn: true,
+      linkedFromUrl: true,
+      createdAt: (existing?.createdAt as string) || new Date().toISOString(),
+    };
+    localStorage.setItem(accountKey, JSON.stringify(nextAccount));
+
+    if (payload.g?.t && payload.g?.id) {
+      const credsKey = `aetherwealth_cloud_creds_v1:${payload.s}`;
+      const creds: CloudCreds = {
+        token: payload.g.t,
+        gistId: payload.g.id,
+        username: payload.g.gu || payload.u,
+        name: payload.g.gn || payload.g.gu || payload.n || payload.u,
+        avatarUrl: payload.g.ga || '',
+      };
+      localStorage.setItem(credsKey, JSON.stringify(creds));
+    }
+
+    if (payload.snap && payload.snap.schemaVersion === 1) {
+      const vaultKey = `aetherwealth_cloud_vault_v1:${payload.s}`;
+      let existingSnap: SyncSnapshot | null = null;
+      try {
+        const rawVault = localStorage.getItem(vaultKey);
+        if (rawVault) {
+          const parsed = JSON.parse(rawVault) as SyncSnapshot;
+          if (parsed && parsed.schemaVersion === 1) existingSnap = parsed;
+        }
+      } catch {
+        existingSnap = null;
+      }
+      const { merged } = mergeSnapshots(existingSnap || defaultSnapshot(), payload.snap);
+      localStorage.setItem(vaultKey, JSON.stringify(merged));
+    }
+
+    const nextParams = new URLSearchParams(window.location.search);
+    nextParams.set('u', payload.u);
+    nextParams.set('space', payload.s);
+    window.history.replaceState({}, '', `${window.location.pathname}?${nextParams.toString()}`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function getVaultKey(): string {
   return `aetherwealth_cloud_vault_v1:${getActiveSpaceId()}`;
 }
@@ -800,6 +910,72 @@ export const cloudClient = {
     } catch {
       return null;
     }
+  },
+
+  clearAll() {
+    const snap = loadVault();
+    const nowMs = Date.now();
+    for (const h of snap.holdings) {
+      if (h.deleted_at_ms === 0) {
+        h.deleted_at_ms = nowMs;
+        h.updated_at_ms = nowMs;
+      }
+    }
+    for (const t of snap.transactions) {
+      if (t.deleted_at_ms === 0) {
+        t.deleted_at_ms = nowMs;
+        t.updated_at_ms = nowMs;
+      }
+    }
+    saveVault(snap);
+  },
+
+  buildPairingUrl(localAuth?: {
+    username?: string;
+    nickname?: string;
+    avatarDataUrl?: string;
+    spaceId?: string;
+  }): string {
+    const u = localAuth?.username || 'user';
+    const s = localAuth?.spaceId || getActiveSpaceId();
+    const baseUrl = buildPersonalCloudUrl(u, s);
+    const creds = loadCloudCreds();
+    const rawSnap = loadVault();
+    const activeKeys = new Set(
+      rawSnap.holdings
+        .filter((h) => h.deleted_at_ms === 0)
+        .map((h) => makeQuoteKey(h.category_id, h.symbol)),
+    );
+    const compactQuoteCache: Record<string, LiveQuote> = {};
+    for (const [k, q] of Object.entries(rawSnap.quoteCache || {})) {
+      if (activeKeys.has(k)) compactQuoteCache[k] = q;
+    }
+    const compactSnap: SyncSnapshot = { ...rawSnap, quoteCache: compactQuoteCache };
+    const snapJsonLen = new TextEncoder().encode(JSON.stringify(compactSnap)).length;
+
+    const payload: Record<string, unknown> = {
+      v: 1,
+      u,
+      n: localAuth?.nickname || u,
+      s,
+    };
+    if (localAuth?.avatarDataUrl && localAuth.avatarDataUrl.length <= 300) {
+      payload.a = localAuth.avatarDataUrl;
+    }
+    if (creds?.token && creds?.gistId) {
+      payload.g = {
+        t: creds.token,
+        id: creds.gistId,
+        gu: creds.username,
+        gn: creds.name,
+        ga: creds.avatarUrl,
+      };
+    }
+    if (!creds?.token || !creds?.gistId || snapJsonLen <= 10000) {
+      payload.snap = compactSnap;
+    }
+    const encoded = encodeBase64UrlUtf8(JSON.stringify(payload));
+    return `${baseUrl}#pair=${encoded}`;
   },
 
   getQuoteKey: makeQuoteKey,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cloudClient } from '../sync/cloudClient';
 import {
   AccountStatus,
@@ -44,6 +44,7 @@ export function usePortfolio(
     lastStats: null,
   });
   const [loading, setLoading] = useState(true);
+  const lastServerSyncRef = useRef<number | null>(null);
 
   const loadFromCloud = useCallback(() => {
     const state = cloudClient.getReadState();
@@ -92,7 +93,10 @@ export function usePortfolio(
       setCategories(cData.categories || []);
       setTransactions(tData.transactions || []);
       if (sData.settings) setSettings(sData.settings);
-      if (aData) setAccountStatus(aData);
+      if (aData) {
+        setAccountStatus(aData);
+        lastServerSyncRef.current = aData.lastSyncedAt ?? 0;
+      }
     } catch {
       setRuntimeMode('cloud');
       loadFromCloud();
@@ -111,17 +115,53 @@ export function usePortfolio(
     refreshAll('detecting');
   }, []);
 
-  // Poll account status lightly while logged in
+  // Poll account status lightly while logged in (server) & refresh when remote sync lands
   useEffect(() => {
     if (runtimeMode !== 'server') return;
     const t = window.setInterval(() => {
       fetch('/api/account/status')
         .then((r) => r.json())
-        .then((d) => setAccountStatus(d))
+        .then((d: AccountStatus) => {
+          setAccountStatus(d);
+          const nextTs = d.lastSyncedAt ?? 0;
+          if (lastServerSyncRef.current !== null && nextTs > lastServerSyncRef.current) {
+            lastServerSyncRef.current = nextTs;
+            refreshAll('server');
+          } else if (lastServerSyncRef.current === null) {
+            lastServerSyncRef.current = nextTs;
+          }
+        })
         .catch(() => {});
     }, 15_000);
     return () => window.clearInterval(t);
-  }, [runtimeMode]);
+  }, [runtimeMode, refreshAll]);
+
+  // Auto-sync in cloud mode periodically and on tab focus/visibility
+  useEffect(() => {
+    if (runtimeMode !== 'cloud') return;
+    const syncIfLinked = () => {
+      if (cloudClient.getAccountStatus().loggedIn) {
+        cloudClient
+          .syncNow()
+          .then((st) => {
+            setAccountStatus(st);
+            loadFromCloud();
+          })
+          .catch(() => {});
+      }
+    };
+    const interval = window.setInterval(syncIfLinked, 30_000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') syncIfLinked();
+    };
+    window.addEventListener('focus', syncIfLinked);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', syncIfLinked);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [runtimeMode, loadFromCloud]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-color-scheme', settings.color_scheme);
@@ -446,8 +486,9 @@ export function usePortfolio(
 
   const clearAllData = useCallback(async () => {
     if (runtimeMode === 'cloud') {
-      localStorage.removeItem('aetherwealth_cloud_vault_v1');
+      cloudClient.clearAll();
       loadFromCloud();
+      scheduleCloudSyncIfLogged();
       return;
     }
     await fetch('/api/clear-all', { method: 'POST' });

@@ -10,6 +10,7 @@ interface StoredBrowserAccount {
   avatarDataUrl: string;
   passwordHash: string;
   loggedIn: boolean;
+  linkedFromUrl?: boolean;
   createdAt: string;
 }
 
@@ -57,6 +58,7 @@ function toBrowserStatus(rec: StoredBrowserAccount | null): LocalAuthStatus {
   return {
     hasAccount: true,
     loggedIn: rec.loggedIn,
+    hasPassword: Boolean(rec.passwordHash),
     accountId: rec.accountId,
     spaceId: rec.spaceId || getActiveSpaceId(),
     username: rec.username,
@@ -84,7 +86,39 @@ export function useLocalAuth(runtimeMode: RuntimeMode) {
   const refreshAuth = useCallback(async () => {
     if (runtimeMode === 'detecting') return;
     if (runtimeMode === 'cloud') {
-      setAuthStatus(toBrowserStatus(readBrowserAccount()));
+      const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+      const urlUsername = urlParams?.get('u')?.trim() || '';
+      const urlSpace = urlParams?.get('space')?.trim() || '';
+      if (urlSpace && /^[a-zA-Z0-9_-]{4,32}$/.test(urlSpace)) {
+        setActiveSpaceId(urlSpace);
+      }
+
+      let rec = readBrowserAccount();
+      if (urlUsername && urlSpace && !rec) {
+        rec = {
+          accountId: `paired_${urlSpace}`,
+          spaceId: urlSpace,
+          username: urlUsername,
+          nickname: urlUsername,
+          avatarDataUrl: '',
+          passwordHash: '',
+          loggedIn: true,
+          linkedFromUrl: true,
+          createdAt: new Date().toISOString(),
+        };
+        writeBrowserAccount(rec);
+      } else if (
+        rec &&
+        !rec.loggedIn &&
+        !rec.passwordHash &&
+        urlUsername &&
+        rec.username.toLowerCase() === urlUsername.toLowerCase()
+      ) {
+        rec.loggedIn = true;
+        writeBrowserAccount(rec);
+      }
+
+      setAuthStatus(toBrowserStatus(rec));
       setAuthLoading(false);
       return;
     }
@@ -152,8 +186,10 @@ export function useLocalAuth(runtimeMode: RuntimeMode) {
         if (input.username.trim().toLowerCase() !== rec.username.toLowerCase()) {
           throw new Error('帳號名稱不符');
         }
-        const hash = await sha256Hex(`${rec.username}:${input.password}`);
-        if (hash !== rec.passwordHash) throw new Error('密碼不正確');
+        if (rec.passwordHash) {
+          const hash = await sha256Hex(`${rec.username}:${input.password}`);
+          if (hash !== rec.passwordHash) throw new Error('密碼不正確');
+        }
         rec.loggedIn = true;
         writeBrowserAccount(rec);
         const st = toBrowserStatus(rec);
@@ -203,8 +239,10 @@ export function useLocalAuth(runtimeMode: RuntimeMode) {
         if (input.nickname !== undefined) rec.nickname = input.nickname.trim() || rec.username;
         if (input.avatarDataUrl !== undefined) rec.avatarDataUrl = input.avatarDataUrl;
         if (input.newPassword) {
-          const curHash = await sha256Hex(`${rec.username}:${input.currentPassword || ''}`);
-          if (curHash !== rec.passwordHash) throw new Error('目前密碼不正確');
+          if (rec.passwordHash) {
+            const curHash = await sha256Hex(`${rec.username}:${input.currentPassword || ''}`);
+            if (curHash !== rec.passwordHash) throw new Error('目前密碼不正確');
+          }
           rec.passwordHash = await sha256Hex(`${rec.username}:${input.newPassword}`);
         }
         writeBrowserAccount(rec);

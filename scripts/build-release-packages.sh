@@ -97,7 +97,7 @@ pause
 EOF
 
 cat > "$WIN_STAGE/使用說明.txt" << 'EOF'
-AetherWealth Windows 可攜桌面版 (v1.1.1)
+AetherWealth Windows 可攜桌面版 (v1.1.2)
 =========================================
 1. 下載解壓後直接雙擊「AetherWealth-靜默啟動.vbs」或「啟動-AetherWealth.bat」即可開啟，無須任何設定。
    （若電腦尚未安裝 Node.js v22+，首次啟動時會自動下載官方可攜版執行環境。）

@@ -27,6 +27,13 @@ interface HoldingsTableProps {
 
 type SortKey = 'marketValue' | 'pnl' | 'pnlPercent' | 'dayChange' | 'weight';
 
+const getNativeCostCurrency = (h: EnrichedHolding): CurrencyCode =>
+  h.category_id === 'us_stock'
+    ? 'USD'
+    : h.category_id === 'crypto'
+      ? 'USDT'
+      : h.quote_currency;
+
 export const HoldingsTable: React.FC<HoldingsTableProps> = ({
   holdings,
   categories,
@@ -151,7 +158,7 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
             const isDayUp = h.dayChangePercent >= 0;
             const isPnlUp = h.unrealizedPnlDisplay >= 0;
             const displayUnitPrice = toDisplay(h.livePrice, h.quote_currency);
-            const displayAvgCost = toDisplay(h.avg_cost, h.quote_currency);
+            const nativeCostCurrency = getNativeCostCurrency(h);
 
             return (
               <div
@@ -186,7 +193,7 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
                       </div>
                       <div className="text-[11.5px] text-ink-subtle font-mono-num mt-0.5">
                         {h.symbol} · {formatQuantity(h.quantity)} 單位 · 均價{' '}
-                        {formatUnitPrice(displayAvgCost, currency)}
+                        {formatUnitPrice(h.avg_cost, nativeCostCurrency)}
                       </div>
                     </div>
                   </div>
@@ -307,7 +314,7 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
                 const isDayUp = h.dayChangePercent >= 0;
                 const isPnlUp = h.unrealizedPnlDisplay >= 0;
                 const displayUnitPrice = toDisplay(h.livePrice, h.quote_currency);
-                const displayAvgCost = toDisplay(h.avg_cost, h.quote_currency);
+                const nativeCostCurrency = getNativeCostCurrency(h);
 
                 return (
                   <tr
@@ -388,7 +395,7 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
                     </td>
 
                     <td className="py-3.5 px-3 text-right font-mono-num text-ink-subtle hidden lg:table-cell">
-                      {formatUnitPrice(displayAvgCost, currency)}
+                      {formatUnitPrice(h.avg_cost, nativeCostCurrency)}
                     </td>
 
                     <td className="py-3.5 px-3 text-right font-mono-num font-medium text-ink">

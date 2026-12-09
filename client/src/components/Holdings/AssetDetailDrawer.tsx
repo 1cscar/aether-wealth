@@ -125,6 +125,12 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
 
   const isPnlUp = holding.unrealizedPnlDisplay >= 0;
   const isDayUp = holding.dayChangePercent >= 0;
+  const nativeCostCurrency: CurrencyCode =
+    holding.category_id === 'us_stock'
+      ? 'USD'
+      : holding.category_id === 'crypto'
+        ? 'USDT'
+        : holding.quote_currency;
   const holdingTxs = transactions.filter(
     (t) => t.holding_id === holding.id || t.symbol === holding.symbol,
   );
@@ -231,7 +237,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <span className="text-[12px] text-ink-subtle">
                   歷史走勢 vs <span className="text-amber-500">橘線持倉均價</span> (
-                  {formatUnitPrice(holding.avg_cost, holding.quote_currency)})
+                  {formatUnitPrice(holding.avg_cost, nativeCostCurrency)})
                 </span>
                 <div className="flex items-center gap-1">
                   {RANGES.map((r) => (
@@ -319,9 +325,9 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
               </div>
             </div>
             <div className="p-4 rounded-xl bg-surface-2 border border-hairline">
-              <div className="text-[11px] text-ink-subtle">持倉均價 ({holding.quote_currency})</div>
+              <div className="text-[11px] text-ink-subtle">持倉均價 ({nativeCostCurrency})</div>
               <div className="text-[16px] md:text-[17px] font-mono-num font-medium text-ink mt-1">
-                {formatUnitPrice(holding.avg_cost, holding.quote_currency)}
+                {formatUnitPrice(holding.avg_cost, nativeCostCurrency)}
               </div>
             </div>
             <div className="p-4 rounded-xl bg-surface-2 border border-hairline">
