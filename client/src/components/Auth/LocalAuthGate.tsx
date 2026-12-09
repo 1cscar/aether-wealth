@@ -25,9 +25,13 @@ export const LocalAuthGate: React.FC<LocalAuthGateProps> = ({
   onRegister,
   onLogin,
 }) => {
+  const urlParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+  const urlUsername = urlParams?.get('u')?.trim() || '';
+  const urlSpace = urlParams?.get('space')?.trim() || '';
+
   const isRegister = !authStatus.hasAccount;
-  const [username, setUsername] = useState(authStatus.username || '');
-  const [nickname, setNickname] = useState('');
+  const [username, setUsername] = useState(authStatus.username || urlUsername);
+  const [nickname, setNickname] = useState(urlUsername);
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [avatarDataUrl, setAvatarDataUrl] = useState(PRESET_AVATARS[0]);
@@ -105,6 +109,12 @@ export const LocalAuthGate: React.FC<LocalAuthGateProps> = ({
           <span>
             此帳戶與密碼<strong className="text-ink">僅儲存於您目前的本機裝置</strong>
             ，絕不上傳公開倉庫，並作為此裝置的唯一識別來源。
+            {urlSpace && urlSpace !== 'default' && (
+              <span className="block mt-1 font-mono-num text-[11px] text-accent">
+                目前位於專屬空間：{urlUsername ? `@${urlUsername} · ` : ''}
+                {urlSpace}
+              </span>
+            )}
           </span>
         </div>
 

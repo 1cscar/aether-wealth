@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
+import { getActiveSpaceId, setActiveSpaceId } from '../sync/cloudClient';
 import { LocalAuthStatus, RuntimeMode } from '../types';
-
-const CLOUD_LOCAL_ACCOUNT_KEY = 'aetherwealth_local_account_v1';
 
 interface StoredBrowserAccount {
   accountId: string;
+  spaceId: string;
   username: string;
   nickname: string;
   avatarDataUrl: string;
   passwordHash: string;
   loggedIn: boolean;
   createdAt: string;
+}
+
+function getBrowserAccountKey(): string {
+  return `aetherwealth_local_account_v1:${getActiveSpaceId()}`;
 }
 
 async function sha256Hex(text: string): Promise<string> {
@@ -25,11 +29,15 @@ async function sha256Hex(text: string): Promise<string> {
 
 function readBrowserAccount(): StoredBrowserAccount | null {
   try {
-    const raw = localStorage.getItem(CLOUD_LOCAL_ACCOUNT_KEY);
+    const raw = localStorage.getItem(getBrowserAccountKey());
     return raw ? (JSON.parse(raw) as StoredBrowserAccount) : null;
   } catch {
     return null;
   }
+}
+
+function writeBrowserAccount(rec: StoredBrowserAccount): void {
+  localStorage.setItem(getBrowserAccountKey(), JSON.stringify(rec));
 }
 
 function toBrowserStatus(rec: StoredBrowserAccount | null): LocalAuthStatus {
@@ -38,10 +46,11 @@ function toBrowserStatus(rec: StoredBrowserAccount | null): LocalAuthStatus {
       hasAccount: false,
       loggedIn: false,
       accountId: '',
+      spaceId: getActiveSpaceId(),
       username: '',
       nickname: '',
       avatarDataUrl: '',
-      storagePath: 'Browser LocalStorage (本機儲存)',
+      storagePath: 'Browser LocalStorage (專屬空間本機儲存)',
       createdAt: '',
     };
   }
@@ -49,10 +58,11 @@ function toBrowserStatus(rec: StoredBrowserAccount | null): LocalAuthStatus {
     hasAccount: true,
     loggedIn: rec.loggedIn,
     accountId: rec.accountId,
+    spaceId: rec.spaceId || getActiveSpaceId(),
     username: rec.username,
     nickname: rec.nickname || rec.username,
     avatarDataUrl: rec.avatarDataUrl || '',
-    storagePath: 'Browser LocalStorage (本機儲存)',
+    storagePath: 'Browser LocalStorage (專屬空間本機儲存)',
     createdAt: rec.createdAt,
   };
 }
@@ -62,6 +72,7 @@ export function useLocalAuth(runtimeMode: RuntimeMode) {
     hasAccount: false,
     loggedIn: false,
     accountId: '',
+    spaceId: '',
     username: '',
     nickname: '',
     avatarDataUrl: '',
@@ -97,8 +108,16 @@ export function useLocalAuth(runtimeMode: RuntimeMode) {
         const username = input.username.trim();
         if (username.length < 2) throw new Error('帳號名稱至少需 2 個字元');
         if (input.password.length < 4) throw new Error('密碼至少需 4 個字元');
+        const accountId = `local_${Date.now()}`;
+        const urlSpace = getActiveSpaceId();
+        const spaceId =
+          urlSpace !== 'default'
+            ? urlSpace
+            : (await sha256Hex(`${accountId}:${username.toLowerCase()}`)).slice(0, 10);
+        setActiveSpaceId(spaceId);
         const rec: StoredBrowserAccount = {
-          accountId: `local_${Date.now()}`,
+          accountId,
+          spaceId,
           username,
           nickname: (input.nickname || username).trim(),
           avatarDataUrl: input.avatarDataUrl || '',
@@ -106,7 +125,7 @@ export function useLocalAuth(runtimeMode: RuntimeMode) {
           loggedIn: true,
           createdAt: new Date().toISOString(),
         };
-        localStorage.setItem(CLOUD_LOCAL_ACCOUNT_KEY, JSON.stringify(rec));
+        writeBrowserAccount(rec);
         const st = toBrowserStatus(rec);
         setAuthStatus(st);
         return st;
@@ -136,7 +155,7 @@ export function useLocalAuth(runtimeMode: RuntimeMode) {
         const hash = await sha256Hex(`${rec.username}:${input.password}`);
         if (hash !== rec.passwordHash) throw new Error('密碼不正確');
         rec.loggedIn = true;
-        localStorage.setItem(CLOUD_LOCAL_ACCOUNT_KEY, JSON.stringify(rec));
+        writeBrowserAccount(rec);
         const st = toBrowserStatus(rec);
         setAuthStatus(st);
         return st;
@@ -160,7 +179,7 @@ export function useLocalAuth(runtimeMode: RuntimeMode) {
       const rec = readBrowserAccount();
       if (rec) {
         rec.loggedIn = false;
-        localStorage.setItem(CLOUD_LOCAL_ACCOUNT_KEY, JSON.stringify(rec));
+        writeBrowserAccount(rec);
       }
       setAuthStatus(toBrowserStatus(rec));
       return;
@@ -188,7 +207,7 @@ export function useLocalAuth(runtimeMode: RuntimeMode) {
           if (curHash !== rec.passwordHash) throw new Error('目前密碼不正確');
           rec.passwordHash = await sha256Hex(`${rec.username}:${input.newPassword}`);
         }
-        localStorage.setItem(CLOUD_LOCAL_ACCOUNT_KEY, JSON.stringify(rec));
+        writeBrowserAccount(rec);
         const st = toBrowserStatus(rec);
         setAuthStatus(st);
         return st;

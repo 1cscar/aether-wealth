@@ -8,11 +8,11 @@ export function getNumFontFamily(): string {
 }
 
 export function getMarketColors(theme: ThemeMode, colorScheme: ColorScheme = 'us') {
-  const mint = theme === 'light' ? '#00B37E' : '#00E5A0';
-  const magenta = theme === 'light' ? '#E11D68' : '#FF2E7E';
+  const lime = theme === 'light' ? '#5EA000' : '#BCF82C';
+  const magenta = theme === 'light' ? '#D81B7E' : '#FC44A8';
   return colorScheme === 'tw'
-    ? { up: magenta, down: mint }
-    : { up: mint, down: magenta };
+    ? { up: magenta, down: lime }
+    : { up: lime, down: magenta };
 }
 
 export function getChartTheme(theme: ThemeMode) {

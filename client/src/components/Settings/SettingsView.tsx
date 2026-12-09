@@ -551,7 +551,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               className="px-3 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-[12px] text-ink-muted flex items-center gap-1.5 cursor-pointer"
             >
               <RefreshCcw className="w-3.5 h-3.5" />
-              {settings.color_scheme === 'us' ? 'OKX 薄荷綠漲 / 洋紅跌' : 'OKX 洋紅漲 / 薄荷綠跌'}
+              {settings.color_scheme === 'us' ? 'OKX 萊姆綠漲 / 洋紅跌' : 'OKX 洋紅漲 / 萊姆綠跌'}
             </button>
 
             <button
@@ -568,13 +568,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <div className="flex items-center justify-between">
             <div className="text-[14px] font-medium text-ink">系統版本資訊</div>
             <span className="px-2.5 py-0.5 rounded-full text-[11.5px] font-mono-num bg-surface-2 border border-hairline text-ink-muted">
-              v{versionInfo?.currentVersion || '1.1.0'}
+              v{versionInfo?.currentVersion || '1.1.1'}
             </span>
           </div>
           <div className="text-[12px] text-ink-subtle">
             {versionInfo?.hasUpdate
               ? `發現新版本 v${versionInfo.latestVersion}，點擊即可自動下載並重啟更新`
-              : `目前已是最新版本（v${versionInfo?.currentVersion || '1.1.0'}）`}
+              : `目前已是最新版本（v${versionInfo?.currentVersion || '1.1.1'}）`}
           </div>
           <div className="flex flex-wrap gap-2">
             {versionInfo?.hasUpdate ? (

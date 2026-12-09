@@ -15,10 +15,40 @@ import { makeQuoteKey } from '../utils/format';
 
 const GIST_FILENAME = 'aetherwealth-sync-v1.json';
 const GIST_DESCRIPTION = 'AetherWealth Unified Sync Vault (Private)';
-const STORE_KEY = 'aetherwealth_cloud_vault_v1';
-const CREDS_KEY = 'aetherwealth_cloud_creds_v1';
+const ACTIVE_SPACE_KEY = 'aetherwealth_active_space_v1';
 
 export const CLOUD_APP_URL = 'https://1cscar.github.io/aether-wealth/';
+
+export function getActiveSpaceId(): string {
+  if (typeof window === 'undefined') return 'default';
+  const params = new URLSearchParams(window.location.search);
+  const urlSpace = params.get('space')?.trim();
+  if (urlSpace && /^[a-zA-Z0-9_-]{4,32}$/.test(urlSpace)) {
+    localStorage.setItem(ACTIVE_SPACE_KEY, urlSpace);
+    return urlSpace;
+  }
+  return localStorage.getItem(ACTIVE_SPACE_KEY) || 'default';
+}
+
+export function setActiveSpaceId(spaceId: string): void {
+  if (typeof window !== 'undefined' && spaceId) {
+    localStorage.setItem(ACTIVE_SPACE_KEY, spaceId);
+  }
+}
+
+export function buildPersonalCloudUrl(username?: string, spaceId?: string): string {
+  if (!username || !spaceId) return CLOUD_APP_URL;
+  const params = new URLSearchParams({ u: username, space: spaceId });
+  return `${CLOUD_APP_URL}?${params.toString()}`;
+}
+
+function getVaultKey(): string {
+  return `aetherwealth_cloud_vault_v1:${getActiveSpaceId()}`;
+}
+
+function getCredsKey(): string {
+  return `aetherwealth_cloud_creds_v1:${getActiveSpaceId()}`;
+}
 
 interface SyncCategory extends AssetCategory {
   sync_id: string;
@@ -122,7 +152,7 @@ function defaultSnapshot(): SyncSnapshot {
 
 function loadVault(): SyncSnapshot {
   try {
-    const raw = localStorage.getItem(STORE_KEY);
+    const raw = localStorage.getItem(getVaultKey());
     if (!raw) return defaultSnapshot();
     const parsed = JSON.parse(raw) as SyncSnapshot;
     if (parsed && parsed.schemaVersion === 1) return parsed;
@@ -133,12 +163,12 @@ function loadVault(): SyncSnapshot {
 }
 
 function saveVault(snap: SyncSnapshot): void {
-  localStorage.setItem(STORE_KEY, JSON.stringify(snap));
+  localStorage.setItem(getVaultKey(), JSON.stringify(snap));
 }
 
 function loadCloudCreds(): CloudCreds | null {
   try {
-    const raw = localStorage.getItem(CREDS_KEY);
+    const raw = localStorage.getItem(getCredsKey());
     if (!raw) return null;
     return JSON.parse(raw) as CloudCreds;
   } catch {
@@ -148,9 +178,9 @@ function loadCloudCreds(): CloudCreds | null {
 
 function saveCloudCreds(creds: CloudCreds | null): void {
   if (!creds) {
-    localStorage.removeItem(CREDS_KEY);
+    localStorage.removeItem(getCredsKey());
   } else {
-    localStorage.setItem(CREDS_KEY, JSON.stringify(creds));
+    localStorage.setItem(getCredsKey(), JSON.stringify(creds));
   }
 }
 

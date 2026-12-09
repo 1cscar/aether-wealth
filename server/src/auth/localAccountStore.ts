@@ -20,6 +20,7 @@ export interface LocalAuthStatus {
   hasAccount: boolean;
   loggedIn: boolean;
   accountId: string;
+  spaceId: string;
   username: string;
   nickname: string;
   avatarDataUrl: string;
@@ -28,6 +29,14 @@ export interface LocalAuthStatus {
 }
 
 const ACCOUNT_FILE = path.join(DATA_DIR, 'local-account.json');
+
+function deriveSpaceId(accountId: string, username: string): string {
+  return crypto
+    .createHash('sha256')
+    .update(`${accountId}:${username.trim().toLowerCase()}`)
+    .digest('hex')
+    .slice(0, 10);
+}
 
 function hashPassword(password: string, saltHex: string): string {
   return crypto.scryptSync(password, Buffer.from(saltHex, 'hex'), 64).toString('hex');
@@ -72,6 +81,7 @@ function toStatus(rec: LocalAccountRecord | null): LocalAuthStatus {
       hasAccount: false,
       loggedIn: false,
       accountId: '',
+      spaceId: '',
       username: '',
       nickname: '',
       avatarDataUrl: '',
@@ -83,6 +93,7 @@ function toStatus(rec: LocalAccountRecord | null): LocalAuthStatus {
     hasAccount: true,
     loggedIn: Boolean(rec.loggedIn && rec.sessionToken),
     accountId: rec.accountId,
+    spaceId: deriveSpaceId(rec.accountId, rec.username),
     username: rec.username,
     nickname: rec.nickname || rec.username,
     avatarDataUrl: rec.avatarDataUrl || '',

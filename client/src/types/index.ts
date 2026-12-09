@@ -189,6 +189,7 @@ export interface LocalAuthStatus {
   hasAccount: boolean;
   loggedIn: boolean;
   accountId: string;
+  spaceId: string;
   username: string;
   nickname: string;
   avatarDataUrl: string;

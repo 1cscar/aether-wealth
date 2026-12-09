@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Copy, Download, Share, Smartphone, X } from 'lucide-react';
-import { CLOUD_APP_URL } from '../../sync/cloudClient';
+import { buildPersonalCloudUrl } from '../../sync/cloudClient';
+import { LocalAuthStatus } from '../../types';
 
 interface InstallAppModalProps {
   open: boolean;
   canNativeInstall: boolean;
   isIos: boolean;
   isStandalone: boolean;
+  localAuth: LocalAuthStatus;
   onPromptInstall: () => Promise<boolean>;
   onClose: () => void;
 }
@@ -16,19 +18,20 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
   canNativeInstall,
   isIos,
   isStandalone,
+  localAuth,
   onPromptInstall,
   onClose,
 }) => {
-  const [lanUrls, setLanUrls] = useState<string[]>([]);
   const [localUrl, setLocalUrl] = useState<string>('http://localhost:4000');
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
+
+  const personalCloudUrl = buildPersonalCloudUrl(localAuth.username, localAuth.spaceId);
 
   useEffect(() => {
     if (!open) return;
     fetch('/api/network-info')
       .then((r) => r.json())
       .then((d) => {
-        setLanUrls(d.urls || []);
         if (d.localUrl) setLocalUrl(d.localUrl);
       })
       .catch(() => {});
@@ -45,8 +48,6 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
       // ignore clipboard failure
     }
   };
-
-  const currentUrl = typeof window !== 'undefined' ? window.location.origin : '';
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-[var(--bg-scrim)] backdrop-blur-xs">
@@ -101,7 +102,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
                 </ol>
               ) : (
                 <ol className="list-decimal list-inside space-y-1.5 text-ink-muted text-[12.5px]">
-                  <li>以 Chrome / Safari / Edge 開啟下方連結</li>
+                  <li>以 Chrome / Safari / Edge 開啟下方您的專屬連結</li>
                   <li>打開瀏覽器選單（⋮ 或分享圖示）</li>
                   <li>點擊「安裝應用程式」或「加到主畫面」</li>
                 </ol>
@@ -109,7 +110,7 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
             </div>
           )}
 
-          {/* Desktop & LAN Links */}
+          {/* Desktop link */}
           <div className="space-y-2">
             <div className="text-[12px] font-medium text-ink-subtle">
               電腦端開啟連結（或雙擊專案內 AetherWealth.app）：
@@ -133,17 +134,18 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
             </div>
           </div>
 
+          {/* Personal 24h Cloud Link */}
           <div className="space-y-2">
             <div className="text-[12px] font-medium text-ink-subtle">
-              手機／平板 24 小時雲端連結（電腦關機時仍可開啟與登入同步）：
+              您的專屬手機／平板 24 小時雲端連結（依本機帳號 @{localAuth.username || 'user'} 產生）：
             </div>
             <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface-2 border border-hairline">
-              <span className="font-mono-num text-[12.5px] text-ink truncate">{CLOUD_APP_URL}</span>
+              <span className="font-mono-num text-[12px] text-ink truncate">{personalCloudUrl}</span>
               <button
-                onClick={() => copyText(CLOUD_APP_URL)}
+                onClick={() => copyText(personalCloudUrl)}
                 className="px-2.5 py-1 rounded-full bg-surface-3 hover:bg-accent-soft text-[11.5px] text-ink-muted hover:text-ink flex items-center gap-1 shrink-0 cursor-pointer"
               >
-                {copiedUrl === CLOUD_APP_URL ? (
+                {copiedUrl === personalCloudUrl ? (
                   <>
                     <Check className="w-3 h-3 text-[var(--market-up)]" /> 已複製
                   </>
@@ -153,36 +155,6 @@ export const InstallAppModal: React.FC<InstallAppModalProps> = ({
                   </>
                 )}
               </button>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div className="text-[12px] font-medium text-ink-subtle">
-              手機／平板同一 Wi-Fi 開啟連結：
-            </div>
-            <div className="space-y-1.5">
-              {(lanUrls.length > 0 ? lanUrls : [currentUrl]).map((url) => (
-                <div
-                  key={url}
-                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface-2 border border-hairline"
-                >
-                  <span className="font-mono-num text-[12.5px] text-ink truncate">{url}</span>
-                  <button
-                    onClick={() => copyText(url)}
-                    className="px-2.5 py-1 rounded-full bg-surface-3 hover:bg-accent-soft text-[11.5px] text-ink-muted hover:text-ink flex items-center gap-1 shrink-0 cursor-pointer"
-                  >
-                    {copiedUrl === url ? (
-                      <>
-                        <Check className="w-3 h-3 text-[var(--market-up)]" /> 已複製
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3 h-3" /> 複製
-                      </>
-                    )}
-                  </button>
-                </div>
-              ))}
             </div>
           </div>
         </div>

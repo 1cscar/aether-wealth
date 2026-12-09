@@ -387,6 +387,7 @@ export function App() {
         canNativeInstall={pwa.canNativeInstall}
         isIos={pwa.isIos}
         isStandalone={pwa.isStandalone}
+        localAuth={localAuth}
         onPromptInstall={pwa.promptInstall}
         onClose={() => setInstallModalOpen(false)}
       />
@@ -395,6 +396,7 @@ export function App() {
         open={accountModalOpen}
         runtimeMode={runtimeMode}
         accountStatus={accountStatus}
+        localAuth={localAuth}
         onClose={() => setAccountModalOpen(false)}
         onLogin={loginAccount}
         onSyncNow={syncAccountNow}

@@ -70,33 +70,33 @@
   color-scheme: light;
 }
 
-/* OKX Mint Green (#00E5A0 / #00B37E) & OKX Magenta (#FF2E7E / #E11D68) */
+/* OKX Exact Lime-Green (#BCF82C / #5EA000) & Magenta (#FC44A8 / #D81B7E) */
 :root {
-  --market-up: #00B37E;
-  --market-up-bg: rgba(0, 179, 126, 0.13);
-  --market-down: #E11D68;
-  --market-down-bg: rgba(225, 29, 104, 0.12);
+  --market-up: #5EA000;
+  --market-up-bg: rgba(94, 160, 0, 0.12);
+  --market-down: #D81B7E;
+  --market-down-bg: rgba(216, 27, 126, 0.11);
 }
 
 [data-theme="black"] {
-  --market-up: #00E5A0;
-  --market-up-bg: rgba(0, 229, 160, 0.14);
-  --market-down: #FF2E7E;
-  --market-down-bg: rgba(255, 46, 126, 0.14);
+  --market-up: #BCF82C;
+  --market-up-bg: rgba(188, 248, 44, 0.14);
+  --market-down: #FC44A8;
+  --market-down-bg: rgba(252, 68, 168, 0.16);
 }
 
 [data-color-scheme="tw"] {
-  --market-up: #E11D68;
-  --market-up-bg: rgba(225, 29, 104, 0.12);
-  --market-down: #00B37E;
-  --market-down-bg: rgba(0, 179, 126, 0.13);
+  --market-up: #D81B7E;
+  --market-up-bg: rgba(216, 27, 126, 0.11);
+  --market-down: #5EA000;
+  --market-down-bg: rgba(94, 160, 0, 0.12);
 }
 
 [data-theme="black"][data-color-scheme="tw"] {
-  --market-up: #FF2E7E;
-  --market-up-bg: rgba(255, 46, 126, 0.14);
-  --market-down: #00E5A0;
-  --market-down-bg: rgba(0, 229, 160, 0.14);
+  --market-up: #FC44A8;
+  --market-up-bg: rgba(252, 68, 168, 0.16);
+  --market-down: #BCF82C;
+  --market-down-bg: rgba(188, 248, 44, 0.14);
 }
 
 * {

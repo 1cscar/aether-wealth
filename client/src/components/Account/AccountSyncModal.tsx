@@ -12,14 +12,15 @@ import {
   ShieldCheck,
   X,
 } from 'lucide-react';
-import { CLOUD_APP_URL } from '../../sync/cloudClient';
-import { AccountStatus, RuntimeMode } from '../../types';
+import { buildPersonalCloudUrl } from '../../sync/cloudClient';
+import { AccountStatus, LocalAuthStatus, RuntimeMode } from '../../types';
 import { formatRelativeTime } from '../../utils/format';
 
 interface AccountSyncModalProps {
   open: boolean;
   runtimeMode: RuntimeMode;
   accountStatus: AccountStatus;
+  localAuth: LocalAuthStatus;
   onClose: () => void;
   onLogin: (token: string) => Promise<AccountStatus>;
   onSyncNow: () => Promise<AccountStatus>;
@@ -33,6 +34,7 @@ export const AccountSyncModal: React.FC<AccountSyncModalProps> = ({
   open,
   runtimeMode,
   accountStatus,
+  localAuth,
   onClose,
   onLogin,
   onSyncNow,
@@ -72,9 +74,11 @@ export const AccountSyncModal: React.FC<AccountSyncModalProps> = ({
     }
   };
 
+  const personalCloudUrl = buildPersonalCloudUrl(localAuth.username, localAuth.spaceId);
+
   const copyCloudUrl = async () => {
     try {
-      await navigator.clipboard.writeText(CLOUD_APP_URL);
+      await navigator.clipboard.writeText(personalCloudUrl);
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 1800);
     } catch {
@@ -252,13 +256,13 @@ export const AccountSyncModal: React.FC<AccountSyncModalProps> = ({
             </div>
           )}
 
-          {/* 24/7 Phone Cloud Link */}
+          {/* Personal 24/7 Phone Cloud Link */}
           <div className="pt-3 border-t border-hairline space-y-2">
             <div className="text-[12px] font-medium text-ink-subtle">
-              手機／平板 24 小時連結開啟（電腦關機／闔蓋仍可存取與同步）：
+              您的專屬手機／平板 24 小時雲端連結（依 @{localAuth.username || 'user'} 產生）：
             </div>
             <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface-2 border border-hairline">
-              <span className="font-mono-num text-[12px] text-ink truncate">{CLOUD_APP_URL}</span>
+              <span className="font-mono-num text-[12px] text-ink truncate">{personalCloudUrl}</span>
               <button
                 onClick={copyCloudUrl}
                 className="px-2.5 py-1 rounded-full bg-surface-3 hover:bg-accent-soft text-[11.5px] text-ink-muted hover:text-ink flex items-center gap-1 shrink-0 cursor-pointer"
