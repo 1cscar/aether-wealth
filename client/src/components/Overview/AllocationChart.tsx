@@ -1,5 +1,6 @@
 import React from 'react';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
+import { MASK_AMOUNT, usePrivacy } from '../../contexts/PrivacyContext';
 import { CurrencyCode, PortfolioSummary, ThemeMode } from '../../types';
 import { formatMoney, formatPercent } from '../../utils/format';
 import { getChartTheme } from '../../utils/theme';
@@ -18,6 +19,7 @@ export const AllocationChart: React.FC<AllocationChartProps> = ({
   theme,
   onSelectCategory,
 }) => {
+  const { hideAmounts } = usePrivacy();
   const data = summary.categoryBreakdown;
   const ct = getChartTheme(theme);
 
@@ -69,7 +71,10 @@ export const AllocationChart: React.FC<AllocationChartProps> = ({
                     fontSize: '12px',
                     color: ct.tooltipText,
                   }}
-                  formatter={(v: number) => [formatMoney(v, currency), '現值']}
+                  formatter={(v: number) => [
+                    hideAmounts ? MASK_AMOUNT : formatMoney(v, currency),
+                    '現值',
+                  ]}
                 />
               </PieChart>
             </ResponsiveContainer>
@@ -100,7 +105,9 @@ export const AllocationChart: React.FC<AllocationChartProps> = ({
                     <span className="text-[11px] text-ink-tertiary">({cat.count})</span>
                   </div>
                   <div className="flex items-center gap-2 font-mono-num">
-                    <span className="text-ink-muted">{formatMoney(cat.value, currency)}</span>
+                    <span className="text-ink-muted">
+                      {hideAmounts ? MASK_AMOUNT : formatMoney(cat.value, currency)}
+                    </span>
                     <span className="text-ink-subtle w-12 text-right">
                       {formatPercent(cat.weight, false)}
                     </span>

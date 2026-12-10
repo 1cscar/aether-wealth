@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, Reorder, motion, useDragControls } from 'framer-motion';
 import { ArrowUpRight, GripVertical } from 'lucide-react';
+import { MASK_AMOUNT, MASK_SHORT, usePrivacy } from '../../contexts/PrivacyContext';
 import { PriceDirection } from '../../hooks/useQuoteStream';
 import { CurrencyCode, EnrichedHolding } from '../../types';
 import {
@@ -52,6 +53,7 @@ const TickerCardItem: React.FC<TickerCardItemProps> = ({
   onSelectHolding,
 }) => {
   const dragControls = useDragControls();
+  const { hideAmounts } = usePrivacy();
   const isDayUp = h.dayChangePercent >= 0;
   const isPnlUp = h.unrealizedPnlDisplay >= 0;
   const nativeCostCurrency: CurrencyCode =
@@ -146,13 +148,13 @@ const TickerCardItem: React.FC<TickerCardItemProps> = ({
               <div className="flex items-center justify-between">
                 <span className="text-ink-subtle">持倉均價</span>
                 <span className="font-mono-num text-ink">
-                  {formatUnitPrice(h.avg_cost, nativeCostCurrency)}
+                  {hideAmounts ? MASK_AMOUNT : formatUnitPrice(h.avg_cost, nativeCostCurrency)}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-ink-subtle">持有數量</span>
                 <span className="font-mono-num text-ink">
-                  {formatQuantity(h.quantity)}
+                  {hideAmounts ? MASK_SHORT : formatQuantity(h.quantity)}
                 </span>
               </div>
               <div className="flex items-center justify-between">
@@ -161,7 +163,9 @@ const TickerCardItem: React.FC<TickerCardItemProps> = ({
                   className="font-mono-num font-medium"
                   style={{ color: isPnlUp ? 'var(--market-up)' : 'var(--market-down)' }}
                 >
-                  {formatMoney(h.unrealizedPnlDisplay, currency, { showSign: true })}
+                  {hideAmounts
+                    ? MASK_AMOUNT
+                    : formatMoney(h.unrealizedPnlDisplay, currency, { showSign: true })}
                 </span>
               </div>
               <MotionButton

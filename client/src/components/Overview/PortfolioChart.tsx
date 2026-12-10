@@ -10,6 +10,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { MASK_AMOUNT, MASK_SHORT, usePrivacy } from '../../contexts/PrivacyContext';
 import {
   ColorScheme,
   CurrencyCode,
@@ -59,6 +60,7 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
   const [range, setRange] = useState<HistoryRange>('1M');
   const [points, setPoints] = useState<PortfolioHistoryPoint[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const { hideAmounts } = usePrivacy();
   const ct = getChartTheme(theme);
   const mc = getMarketColors(theme, colorScheme);
   const numFont = getNumFontFamily();
@@ -213,8 +215,11 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
                   backgroundColor: isRangeUp ? 'var(--market-up-bg)' : 'var(--market-down-bg)',
                 }}
               >
-                {range === 'ALL' ? 'All Time' : range} {formatMoney(rangeDelta, currency, { showSign: true })} (
-                {formatPercent(rangePct)})
+                {range === 'ALL' ? 'All Time' : range}{' '}
+                {hideAmounts
+                  ? MASK_AMOUNT
+                  : formatMoney(rangeDelta, currency, { showSign: true })}{' '}
+                ({formatPercent(rangePct)})
               </span>
             )}
           </div>
@@ -284,7 +289,11 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
                 tickLine={false}
                 axisLine={false}
                 width={68}
-                tickFormatter={(v) => formatMoney(Number(v), currency, { compact: true, decimals: 0 })}
+                tickFormatter={(v) =>
+                  hideAmounts
+                    ? MASK_SHORT
+                    : formatMoney(Number(v), currency, { compact: true, decimals: 0 })
+                }
               />
               <Tooltip
                 contentStyle={{
@@ -296,7 +305,7 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
                   fontFamily: numFont,
                 }}
                 formatter={(val: number, name: string) => [
-                  formatMoney(val, currency),
+                  hideAmounts ? MASK_AMOUNT : formatMoney(val, currency),
                   name === 'value' ? '投組市值' : '投入成本',
                 ]}
                 labelStyle={{ color: ct.tooltipLabel, marginBottom: 4 }}

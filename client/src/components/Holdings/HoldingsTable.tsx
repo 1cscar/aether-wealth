@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 import { ArrowDown, ArrowUpDown, Pencil, Search, Trash2 } from 'lucide-react';
+import { MASK_AMOUNT, MASK_SHORT, usePrivacy } from '../../contexts/PrivacyContext';
 import { PriceDirection } from '../../hooks/useQuoteStream';
 import { AssetCategory, CurrencyCode, EnrichedHolding } from '../../types';
 import {
@@ -55,6 +56,7 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
   onDeleteHolding,
   compact = false,
 }) => {
+  const { hideAmounts } = usePrivacy();
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('marketValue');
   const [sortAsc, setSortAsc] = useState(false);
@@ -243,8 +245,8 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
                             )}
                           </div>
                           <div className="text-[11.5px] text-ink-subtle font-mono-num mt-0.5">
-                            {h.symbol} · {formatQuantity(h.quantity)} 單位 · 均價{' '}
-                            {formatUnitPrice(h.avg_cost, nativeCostCurrency)}
+                            {h.symbol} · {hideAmounts ? MASK_SHORT : formatQuantity(h.quantity)} 單位 · 均價{' '}
+                            {hideAmounts ? MASK_AMOUNT : formatUnitPrice(h.avg_cost, nativeCostCurrency)}
                           </div>
                         </div>
                       </div>
@@ -269,7 +271,7 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
                       <div>
                         <span className="text-ink-subtle mr-1.5">現值</span>
                         <span className="font-mono-num font-semibold text-ink">
-                          {formatMoney(h.marketValueDisplay, currency)}
+                          {hideAmounts ? MASK_AMOUNT : formatMoney(h.marketValueDisplay, currency)}
                         </span>
                         <span className="text-ink-tertiary font-mono-num ml-1.5">
                           ({h.weightPercent.toFixed(1)}%)
@@ -280,8 +282,10 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
                           className="font-mono-num font-medium"
                           style={{ color: isPnlUp ? 'var(--market-up)' : 'var(--market-down)' }}
                         >
-                          {formatMoney(h.unrealizedPnlDisplay, currency, { showSign: true })} (
-                          {formatPercent(h.unrealizedPnlPercent)})
+                          {hideAmounts
+                            ? MASK_AMOUNT
+                            : formatMoney(h.unrealizedPnlDisplay, currency, { showSign: true })}{' '}
+                          ({formatPercent(h.unrealizedPnlPercent)})
                         </span>
                         <MotionButton
                           onClick={(e) => {
@@ -466,20 +470,24 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
                         )}
 
                         <td className="py-3.5 px-3 text-right font-mono-num text-ink-muted">
-                          {formatQuantity(h.quantity)}
+                          {hideAmounts ? MASK_SHORT : formatQuantity(h.quantity)}
                         </td>
 
                         <td className="py-3.5 px-3 text-right font-mono-num text-ink-subtle hidden lg:table-cell">
-                          {formatUnitPrice(h.avg_cost, nativeCostCurrency)}
+                          {hideAmounts
+                            ? MASK_AMOUNT
+                            : formatUnitPrice(h.avg_cost, nativeCostCurrency)}
                         </td>
 
                         <td className="py-3.5 px-3 text-right font-mono-num font-medium text-ink">
-                          {formatMoney(h.marketValueDisplay, currency)}
+                          {hideAmounts ? MASK_AMOUNT : formatMoney(h.marketValueDisplay, currency)}
                         </td>
 
                         <td className="py-3.5 px-3 text-right font-mono-num">
                           <div style={{ color: isPnlUp ? 'var(--market-up)' : 'var(--market-down)' }}>
-                            {formatMoney(h.unrealizedPnlDisplay, currency, { showSign: true })}
+                            {hideAmounts
+                              ? MASK_AMOUNT
+                              : formatMoney(h.unrealizedPnlDisplay, currency, { showSign: true })}
                           </div>
                           <div
                             className="text-[11px]"

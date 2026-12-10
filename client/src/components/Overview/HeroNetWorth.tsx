@@ -1,5 +1,6 @@
 import React, { useCallback } from 'react';
-import { ArrowDownRight, ArrowUpRight, Layers, TrendingUp } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Eye, EyeOff, Layers, TrendingUp } from 'lucide-react';
+import { MASK_AMOUNT, usePrivacy } from '../../contexts/PrivacyContext';
 import { CurrencyCode, PortfolioSummary } from '../../types';
 import { formatMoney, formatPercent } from '../../utils/format';
 import { AnimatedNumber } from '../Motion/AnimatedNumber';
@@ -9,22 +10,24 @@ interface HeroNetWorthProps {
   summary: PortfolioSummary;
   currency: CurrencyCode;
   holdingCount: number;
-  intervalMs: number;
 }
 
 export const HeroNetWorth: React.FC<HeroNetWorthProps> = ({
   summary,
   currency,
   holdingCount,
-  intervalMs,
 }) => {
+  const { hideAmounts, toggleHideAmounts } = usePrivacy();
   const isPnlUp = summary.totalUnrealizedPnl >= 0;
   const isDayUp = summary.totalDayPnl >= 0;
 
-  const fmtMoney = useCallback((v: number) => formatMoney(v, currency), [currency]);
+  const fmtMoney = useCallback(
+    (v: number) => (hideAmounts ? MASK_AMOUNT : formatMoney(v, currency)),
+    [currency, hideAmounts],
+  );
   const fmtSignedMoney = useCallback(
-    (v: number) => formatMoney(v, currency, { showSign: true }),
-    [currency],
+    (v: number) => (hideAmounts ? MASK_AMOUNT : formatMoney(v, currency, { showSign: true })),
+    [currency, hideAmounts],
   );
   const fmtPct = useCallback((v: number) => formatPercent(v), []);
   const fmtCount = useCallback((v: number) => String(Math.round(v)), []);
@@ -37,9 +40,22 @@ export const HeroNetWorth: React.FC<HeroNetWorthProps> = ({
           <span className="text-[11.5px] md:text-[12px] uppercase tracking-[0.06em] font-medium text-ink-subtle">
             整合總資產淨值 ({currency})
           </span>
-          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-mono-num bg-accent-soft text-accent border border-accent/25">
-            {intervalMs}ms 即時估值
-          </span>
+          <button
+            type="button"
+            onClick={toggleHideAmounts}
+            aria-label={hideAmounts ? '顯示資產金額' : '隱藏資產金額'}
+            title={hideAmounts ? '顯示資產金額' : '隱藏資產金額'}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors cursor-pointer btn-press ${
+              hideAmounts
+                ? 'bg-accent-soft text-accent border-accent/35'
+                : 'bg-surface-2 hover:bg-surface-3 text-ink-subtle hover:text-ink border-hairline'
+            }`}
+          >
+            <MorphIcon iconKey={hideAmounts ? 'hidden' : 'visible'}>
+              {hideAmounts ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+            </MorphIcon>
+            <span>{hideAmounts ? '已隱藏金額' : '隱藏金額'}</span>
+          </button>
         </div>
 
         <div className="text-[30px] sm:text-[36px] xl:text-[42px] font-semibold tracking-[-0.03em] font-mono-num text-ink leading-tight">

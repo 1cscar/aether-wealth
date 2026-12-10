@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Plus, Trash2 } from 'lucide-react';
+import { MASK_AMOUNT, MASK_SHORT, usePrivacy } from '../../contexts/PrivacyContext';
 import { CurrencyCode, EnrichedHolding, Transaction, TxType } from '../../types';
 import { formatMoney, formatQuantity, formatUnitPrice } from '../../utils/format';
 import { AssetAvatar } from '../Common/AssetAvatar';
@@ -39,6 +40,7 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
 }) => {
   const [filterType, setFilterType] = useState<'all' | 'buy' | 'sell' | 'dividend'>('all');
   const [showForm, setShowForm] = useState(false);
+  const { hideAmounts } = usePrivacy();
 
   const [holdingId, setHoldingId] = useState<string>(holdings[0]?.id ? String(holdings[0].id) : '');
   const [txType, setTxType] = useState<'buy' | 'sell' | 'dividend'>('buy');
@@ -270,11 +272,12 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                   </div>
                   <div className="text-right font-mono-num shrink-0">
                     <div className="text-[13px] font-medium text-ink">
-                      {formatMoney(tx.total_amount, tx.currency)}
+                      {hideAmounts ? MASK_AMOUNT : formatMoney(tx.total_amount, tx.currency)}
                     </div>
                     {tx.quantity > 0 && (
                       <div className="text-[11px] text-ink-subtle">
-                        {formatQuantity(tx.quantity)} @ {formatUnitPrice(tx.unit_price, tx.currency)}
+                        {hideAmounts ? MASK_SHORT : formatQuantity(tx.quantity)} @{' '}
+                        {hideAmounts ? MASK_AMOUNT : formatUnitPrice(tx.unit_price, tx.currency)}
                       </div>
                     )}
                   </div>
@@ -338,13 +341,21 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                         </div>
                       </td>
                       <td className="py-3 px-3 text-right font-mono-num text-ink-muted">
-                        {tx.quantity > 0 ? formatQuantity(tx.quantity) : '—'}
+                        {tx.quantity > 0
+                          ? hideAmounts
+                            ? MASK_SHORT
+                            : formatQuantity(tx.quantity)
+                          : '—'}
                       </td>
                       <td className="py-3 px-3 text-right font-mono-num text-ink-subtle">
-                        {tx.unit_price > 0 ? formatUnitPrice(tx.unit_price, tx.currency) : '—'}
+                        {tx.unit_price > 0
+                          ? hideAmounts
+                            ? MASK_AMOUNT
+                            : formatUnitPrice(tx.unit_price, tx.currency)
+                          : '—'}
                       </td>
                       <td className="py-3 px-3 text-right font-mono-num text-ink">
-                        {formatMoney(tx.total_amount, tx.currency)}
+                        {hideAmounts ? MASK_AMOUNT : formatMoney(tx.total_amount, tx.currency)}
                       </td>
                       <td className="py-3 px-4 text-ink-subtle text-[12px]">{tx.note || '—'}</td>
                       <td className="py-3 px-4 text-right">

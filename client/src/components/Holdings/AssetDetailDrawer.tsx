@@ -10,6 +10,7 @@ import {
   YAxis,
 } from 'recharts';
 import { ArrowDownRight, ArrowUpRight, Pencil, PlusCircle, X } from 'lucide-react';
+import { MASK_AMOUNT, MASK_SHORT, usePrivacy } from '../../contexts/PrivacyContext';
 import {
   CurrencyCode,
   EnrichedHolding,
@@ -69,6 +70,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
   const [tradePrice, setTradePrice] = useState('');
   const [tradeNote, setTradeNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const { hideAmounts } = usePrivacy();
 
   const ct = getChartTheme(theme);
 
@@ -130,7 +132,9 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
     (t) => t.holding_id === holding.id || t.symbol === holding.symbol,
   );
 
-  const allYValues = [...points.map((p) => p.close), holding.avg_cost, holding.livePrice];
+  const allYValues = hideAmounts
+    ? [...points.map((p) => p.close), holding.livePrice]
+    : [...points.map((p) => p.close), holding.avg_cost, holding.livePrice];
   const minY = Math.min(...allYValues) * 0.98;
   const maxY = Math.max(...allYValues) * 1.02;
 
@@ -233,8 +237,14 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
             <div className="p-4 rounded-xl bg-canvas border border-hairline">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
                 <span className="text-[12px] text-ink-subtle">
-                  歷史走勢 vs <span className="text-amber-500">橘線持倉均價</span> (
-                  {formatUnitPrice(holding.avg_cost, nativeCostCurrency)})
+                  歷史走勢
+                  {!hideAmounts && (
+                    <>
+                      {' '}
+                      vs <span className="text-amber-500">橘線持倉均價</span> (
+                      {formatUnitPrice(holding.avg_cost, nativeCostCurrency)})
+                    </>
+                  )}
                 </span>
                 <div className="flex items-center gap-1">
                   {RANGES.map((r) => (
@@ -297,7 +307,9 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                           '價格',
                         ]}
                       />
-                      <ReferenceLine y={holding.avg_cost} stroke="#f59e0b" strokeDasharray="4 4" />
+                      {!hideAmounts && (
+                        <ReferenceLine y={holding.avg_cost} stroke="#f59e0b" strokeDasharray="4 4" />
+                      )}
                       <Area
                         type="monotone"
                         dataKey="close"
@@ -318,19 +330,19 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
             <div className="p-4 rounded-xl bg-surface-2 border border-hairline">
               <div className="text-[11px] text-ink-subtle">持有數量</div>
               <div className="text-[16px] md:text-[17px] font-mono-num font-medium text-ink mt-1">
-                {formatQuantity(holding.quantity)}
+                {hideAmounts ? MASK_SHORT : formatQuantity(holding.quantity)}
               </div>
             </div>
             <div className="p-4 rounded-xl bg-surface-2 border border-hairline">
               <div className="text-[11px] text-ink-subtle">持倉均價 ({nativeCostCurrency})</div>
               <div className="text-[16px] md:text-[17px] font-mono-num font-medium text-ink mt-1">
-                {formatUnitPrice(holding.avg_cost, nativeCostCurrency)}
+                {hideAmounts ? MASK_AMOUNT : formatUnitPrice(holding.avg_cost, nativeCostCurrency)}
               </div>
             </div>
             <div className="p-4 rounded-xl bg-surface-2 border border-hairline">
               <div className="text-[11px] text-ink-subtle">持倉現值 ({currency})</div>
               <div className="text-[16px] md:text-[17px] font-mono-num font-medium text-ink mt-1">
-                {formatMoney(holding.marketValueDisplay, currency)}
+                {hideAmounts ? MASK_AMOUNT : formatMoney(holding.marketValueDisplay, currency)}
               </div>
             </div>
             <div className="p-4 rounded-xl bg-surface-2 border border-hairline">
@@ -339,7 +351,9 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                 className="text-[16px] md:text-[17px] font-mono-num font-medium mt-1"
                 style={{ color: isPnlUp ? 'var(--market-up)' : 'var(--market-down)' }}
               >
-                {formatMoney(holding.unrealizedPnlDisplay, currency, { showSign: true })}{' '}
+                {hideAmounts
+                  ? MASK_AMOUNT
+                  : formatMoney(holding.unrealizedPnlDisplay, currency, { showSign: true })}{' '}
                 <span className="text-[12px]">({formatPercent(holding.unrealizedPnlPercent)})</span>
               </div>
             </div>
@@ -448,10 +462,11 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                     </div>
                     <div className="text-right font-mono-num">
                       <div className="text-ink">
-                        {formatQuantity(tx.quantity)} @ {formatUnitPrice(tx.unit_price, tx.currency)}
+                        {hideAmounts ? MASK_SHORT : formatQuantity(tx.quantity)} @{' '}
+                        {hideAmounts ? MASK_AMOUNT : formatUnitPrice(tx.unit_price, tx.currency)}
                       </div>
                       <div className="text-[11px] text-ink-subtle">
-                        總計 {formatMoney(tx.total_amount, tx.currency)}
+                        總計 {hideAmounts ? MASK_AMOUNT : formatMoney(tx.total_amount, tx.currency)}
                       </div>
                     </div>
                   </div>

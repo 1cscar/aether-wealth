@@ -9,6 +9,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { MASK_AMOUNT, MASK_SHORT, usePrivacy } from '../../contexts/PrivacyContext';
 import { ColorScheme, CurrencyCode, EnrichedHolding, PortfolioSummary, ThemeMode } from '../../types';
 import { formatMoney, formatPercent } from '../../utils/format';
 import { getChartTheme, getMarketColors, getNumFontFamily } from '../../utils/theme';
@@ -28,6 +29,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   colorScheme,
   theme,
 }) => {
+  const { hideAmounts } = usePrivacy();
   const ct = getChartTheme(theme);
   const mc = getMarketColors(theme, colorScheme);
   const numFont = getNumFontFamily();
@@ -73,7 +75,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                 <XAxis
                   type="number"
                   tick={{ fill: ct.axisTick, fontSize: 11, fontFamily: numFont }}
-                  tickFormatter={(v) => formatMoney(Number(v), currency, { compact: true, decimals: 0 })}
+                  tickFormatter={(v) =>
+                    hideAmounts
+                      ? MASK_SHORT
+                      : formatMoney(Number(v), currency, { compact: true, decimals: 0 })
+                  }
                   axisLine={false}
                   tickLine={false}
                 />
@@ -93,7 +99,10 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                     fontSize: '12px',
                     color: ct.tooltipText,
                   }}
-                  formatter={(v: number) => [formatMoney(v, currency, { showSign: true }), '未實現損益']}
+                  formatter={(v: number) => [
+                    hideAmounts ? MASK_AMOUNT : formatMoney(v, currency, { showSign: true }),
+                    '未實現損益',
+                  ]}
                 />
                 <Bar dataKey="pnl" radius={[4, 4, 4, 4]} isAnimationActive={false}>
                   {pnlData.map((entry) => (
@@ -122,7 +131,11 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                 />
                 <YAxis
                   tick={{ fill: ct.axisTick, fontSize: 11, fontFamily: numFont }}
-                  tickFormatter={(v) => formatMoney(Number(v), currency, { compact: true, decimals: 0 })}
+                  tickFormatter={(v) =>
+                    hideAmounts
+                      ? MASK_SHORT
+                      : formatMoney(Number(v), currency, { compact: true, decimals: 0 })
+                  }
                   axisLine={false}
                   tickLine={false}
                   width={68}
@@ -136,7 +149,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                     color: ct.tooltipText,
                   }}
                   formatter={(v: number, name: string) => [
-                    formatMoney(v, currency),
+                    hideAmounts ? MASK_AMOUNT : formatMoney(v, currency),
                     name === 'cost' ? '投入成本' : '即時現值',
                   ]}
                 />
@@ -168,11 +181,15 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 md:gap-4 mt-4 text-[13px]">
           <div className="p-4 rounded-xl bg-surface-2 border border-hairline flex justify-between">
             <span className="text-ink-subtle">TWD 原生資產換算現值</span>
-            <span className="font-mono-num text-ink">{formatMoney(twdNative, currency)}</span>
+            <span className="font-mono-num text-ink">
+              {hideAmounts ? MASK_AMOUNT : formatMoney(twdNative, currency)}
+            </span>
           </div>
           <div className="p-4 rounded-xl bg-surface-2 border border-hairline flex justify-between">
             <span className="text-ink-subtle">USD 原生資產換算現值</span>
-            <span className="font-mono-num text-ink">{formatMoney(usdNative, currency)}</span>
+            <span className="font-mono-num text-ink">
+              {hideAmounts ? MASK_AMOUNT : formatMoney(usdNative, currency)}
+            </span>
           </div>
         </div>
       </div>

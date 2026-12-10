@@ -16,6 +16,7 @@ import {
   Repeat,
   Trash2,
 } from 'lucide-react';
+import { MASK_AMOUNT, usePrivacy } from '../../contexts/PrivacyContext';
 import { lightsplitClient, LightsplitDebugInfo } from '../../sync/lightsplitClient';
 import {
   CurrencyCode,
@@ -63,6 +64,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   onAddTransaction,
   onDeleteTransaction,
 }) => {
+  const { hideAmounts } = usePrivacy();
   const [sourceMode, setSourceMode] = useState<'lightsplit' | 'local'>('lightsplit');
 
   // Lightsplit Read-Only State
@@ -256,19 +258,22 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
 
   const fmtLedgerAmt = useCallback(
     (v: number) =>
-      `${ledgerCurrency} ${new Intl.NumberFormat('en-US', {
-        maximumFractionDigits: 2,
-      }).format(Math.abs(v))}`,
-    [ledgerCurrency],
+      hideAmounts
+        ? MASK_AMOUNT
+        : `${ledgerCurrency} ${new Intl.NumberFormat('en-US', {
+            maximumFractionDigits: 2,
+          }).format(Math.abs(v))}`,
+    [ledgerCurrency, hideAmounts],
   );
   const fmtLedgerSigned = useCallback(
     (v: number) => {
+      if (hideAmounts) return MASK_AMOUNT;
       const sign = v > 0 ? '+' : v < 0 ? '-' : '';
       return `${sign}${ledgerCurrency} ${new Intl.NumberFormat('en-US', {
         maximumFractionDigits: 2,
       }).format(Math.abs(v))}`;
     },
-    [ledgerCurrency],
+    [ledgerCurrency, hideAmounts],
   );
 
   // Local Cashflow calculations
@@ -625,7 +630,10 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                         <div className="flex justify-between text-[12px] mb-1">
                           <span className="text-ink-muted truncate">{item.name}</span>
                           <span className="font-mono-num text-ink-subtle shrink-0">
-                            {ledgerCurrency} {item.value.toLocaleString()} ({pct.toFixed(1)}%)
+                            {hideAmounts
+                              ? MASK_AMOUNT
+                              : `${ledgerCurrency} ${item.value.toLocaleString()}`}{' '}
+                            ({pct.toFixed(1)}%)
                           </span>
                         </div>
                         <div className="h-1.5 rounded-full bg-surface-2 overflow-hidden">
@@ -739,8 +747,9 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                                   : 'var(--market-down)',
                             }}
                           >
-                            {isIncome ? '+' : isSettlement ? '' : '-'}
-                            {ex.currency} {ex.amount.toLocaleString()}
+                            {hideAmounts
+                              ? MASK_AMOUNT
+                              : `${isIncome ? '+' : isSettlement ? '' : '-'}${ex.currency} ${ex.amount.toLocaleString()}`}
                           </div>
                         </div>
                       );
@@ -769,7 +778,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                 className="text-[22px] md:text-[24px] font-mono-num font-semibold mt-2"
                 style={{ color: 'var(--market-up)' }}
               >
-                {formatMoney(totalIncome, displayCurrency)}
+                {hideAmounts ? MASK_AMOUNT : formatMoney(totalIncome, displayCurrency)}
               </div>
             </SpotlightCard>
             <SpotlightCard className="p-5">
@@ -778,13 +787,15 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                 className="text-[22px] md:text-[24px] font-mono-num font-semibold mt-2"
                 style={{ color: 'var(--market-down)' }}
               >
-                {formatMoney(totalExpense, displayCurrency)}
+                {hideAmounts ? MASK_AMOUNT : formatMoney(totalExpense, displayCurrency)}
               </div>
             </SpotlightCard>
             <SpotlightCard className="p-5">
               <div className="text-[12px] text-ink-subtle">淨現金流 / 儲蓄率</div>
               <div className="text-[22px] md:text-[24px] font-mono-num font-semibold text-ink mt-2">
-                {formatMoney(netCashflow, displayCurrency, { showSign: true })}
+                {hideAmounts
+                  ? MASK_AMOUNT
+                  : formatMoney(netCashflow, displayCurrency, { showSign: true })}
                 <span className="ml-2 text-[13px] text-accent">
                   ({savingsRate.toFixed(1)}%)
                 </span>
@@ -898,7 +909,8 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                         <div className="flex justify-between text-[12px] mb-1">
                           <span className="text-ink-muted">{item.name}</span>
                           <span className="font-mono-num text-ink-subtle">
-                            {formatMoney(item.value, displayCurrency)} ({pct.toFixed(1)}%)
+                            {hideAmounts ? MASK_AMOUNT : formatMoney(item.value, displayCurrency)}{' '}
+                            ({pct.toFixed(1)}%)
                           </span>
                         </div>
                         <div className="h-1.5 rounded-full bg-surface-2 overflow-hidden">
@@ -952,8 +964,9 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                             className="font-mono-num text-[13.5px] font-medium"
                             style={{ color: isIncome ? 'var(--market-up)' : 'var(--market-down)' }}
                           >
-                            {isIncome ? '+' : '-'}
-                            {formatMoney(cf.total_amount, cf.currency)}
+                            {hideAmounts
+                              ? MASK_AMOUNT
+                              : `${isIncome ? '+' : '-'}${formatMoney(cf.total_amount, cf.currency)}`}
                           </span>
                           <MotionButton
                             onClick={() => onDeleteTransaction(cf.id)}

@@ -1,6 +1,7 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { Cloud, Moon, Plus, Radio, RefreshCw, Sun } from 'lucide-react';
+import { Cloud, Eye, EyeOff, Moon, Plus, Radio, RefreshCw, Sun } from 'lucide-react';
+import { usePrivacy } from '../../contexts/PrivacyContext';
 import { AccountStatus, AppSettings, ColorScheme, CurrencyCode, NavTab } from '../../types';
 import {
   ExpandingButton,
@@ -44,6 +45,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenAddModal,
   onOpenAccountModal,
 }) => {
+  const { hideAmounts, toggleHideAmounts } = usePrivacy();
+
   const toggleCurrency = (c: CurrencyCode) => {
     if (settings.display_currency !== c) {
       onUpdateSettings({ display_currency: c });
@@ -90,6 +93,27 @@ export const TopBar: React.FC<TopBarProps> = ({
             <span>USD/TWD</span>
             <span className="font-mono-num text-ink-muted font-medium">{fxRate.toFixed(2)}</span>
           </div>
+
+          {/* Privacy Mode Toggle (Hide / Show Asset Amounts) */}
+          <ExpandingButton
+            onClick={toggleHideAmounts}
+            title={hideAmounts ? '顯示資產金額' : '隱藏資產金額'}
+            label={hideAmounts ? '顯示金額' : '隱藏金額'}
+            className={`p-2 md:px-2.5 md:py-1.5 rounded-full border text-[12px] cursor-pointer transition-colors ${
+              hideAmounts
+                ? 'bg-accent-soft border-accent/35 text-accent'
+                : 'bg-surface-2 hover:bg-surface-3 border-hairline text-ink-muted hover:text-ink'
+            }`}
+            icon={
+              <MorphIcon iconKey={hideAmounts ? 'eye-off' : 'eye'}>
+                {hideAmounts ? (
+                  <EyeOff className="w-3.5 h-3.5" />
+                ) : (
+                  <Eye className="w-3.5 h-3.5" />
+                )}
+              </MorphIcon>
+            }
+          />
 
           {/* Theme Toggle with Icon Morphing + Expanding Button */}
           <ExpandingButton

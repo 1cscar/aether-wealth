@@ -17,6 +17,7 @@ import { ExpensesView } from './components/Expenses/ExpensesView';
 import { SettingsView } from './components/Settings/SettingsView';
 import { SPRING_SMOOTH } from './components/Motion/MotionPrimitives';
 import { UndoToast, UndoToastItem } from './components/Motion/UndoToast';
+import { PrivacyProvider } from './contexts/PrivacyContext';
 import { useQuoteStream } from './hooks/useQuoteStream';
 import { usePortfolio } from './hooks/usePortfolio';
 import { lightsplitClient } from './sync/lightsplitClient';
@@ -127,7 +128,6 @@ export function App() {
     quotes,
     sparklines,
     fxRate,
-    intervalMs,
     measuredIntervalMs,
     providerHealth,
     wsConnected,
@@ -226,7 +226,8 @@ export function App() {
   };
 
   return (
-    <MotionConfig reducedMotion="user">
+    <PrivacyProvider>
+      <MotionConfig reducedMotion="user">
       <div className="min-h-screen flex bg-canvas text-ink">
         <Sidebar
           activeTab={activeTab}
@@ -282,7 +283,6 @@ export function App() {
                         summary={summary}
                         currency={settings.display_currency}
                         holdingCount={enrichedHoldings.length}
-                        intervalMs={intervalMs}
                       />
 
                       <LiveTickerStrip
@@ -457,6 +457,7 @@ export function App() {
         <UndoToast item={undoItem} onDismiss={() => setUndoItem(null)} />
       </div>
     </MotionConfig>
+    </PrivacyProvider>
   );
 }
 
