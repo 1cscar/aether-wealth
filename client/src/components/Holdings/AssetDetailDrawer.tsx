@@ -167,6 +167,8 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
             <AssetAvatar
               logoUrl={holding.logo_url}
               symbol={holding.symbol}
+              categoryId={holding.category_id}
+              currency={holding.quote_currency}
               color={holding.categoryColor}
               size="md"
             />

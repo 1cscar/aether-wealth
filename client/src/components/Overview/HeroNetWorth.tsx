@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import { ArrowDownRight, ArrowUpRight, Layers, TrendingUp } from 'lucide-react';
 import { CurrencyCode, PortfolioSummary } from '../../types';
 import { formatMoney, formatPercent } from '../../utils/format';
+import { AnimatedNumber } from '../Motion/AnimatedNumber';
+import { MorphIcon, SpotlightCard } from '../Motion/MotionPrimitives';
 
 interface HeroNetWorthProps {
   summary: PortfolioSummary;
@@ -19,10 +21,18 @@ export const HeroNetWorth: React.FC<HeroNetWorthProps> = ({
   const isPnlUp = summary.totalUnrealizedPnl >= 0;
   const isDayUp = summary.totalDayPnl >= 0;
 
+  const fmtMoney = useCallback((v: number) => formatMoney(v, currency), [currency]);
+  const fmtSignedMoney = useCallback(
+    (v: number) => formatMoney(v, currency, { showSign: true }),
+    [currency],
+  );
+  const fmtPct = useCallback((v: number) => formatPercent(v), []);
+  const fmtCount = useCallback((v: number) => String(Math.round(v)), []);
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 md:gap-4">
-      {/* Main Hero Net Worth Card */}
-      <div className="lg:col-span-5 surface-card p-5 md:p-6 flex flex-col justify-between relative overflow-hidden">
+      {/* Main Hero Net Worth Card with Mouse Spotlight + Animated Number Counter */}
+      <SpotlightCard className="lg:col-span-5 p-5 md:p-6 flex flex-col justify-between overflow-hidden">
         <div className="flex items-center justify-between mb-2.5">
           <span className="text-[11.5px] md:text-[12px] uppercase tracking-[0.06em] font-medium text-ink-subtle">
             整合總資產淨值 ({currency})
@@ -33,7 +43,7 @@ export const HeroNetWorth: React.FC<HeroNetWorthProps> = ({
         </div>
 
         <div className="text-[30px] sm:text-[36px] xl:text-[42px] font-semibold tracking-[-0.03em] font-mono-num text-ink leading-tight">
-          {formatMoney(summary.totalNetWorth, currency)}
+          <AnimatedNumber value={summary.totalNetWorth} format={fmtMoney} />
         </div>
 
         <div className="mt-4 flex flex-wrap items-center gap-2.5">
@@ -44,17 +54,25 @@ export const HeroNetWorth: React.FC<HeroNetWorthProps> = ({
               backgroundColor: isPnlUp ? 'var(--market-up-bg)' : 'var(--market-down-bg)',
             }}
           >
-            {isPnlUp ? <ArrowUpRight className="w-3.5 h-3.5" /> : <ArrowDownRight className="w-3.5 h-3.5" />}
-            <span>{formatMoney(summary.totalUnrealizedPnl, currency, { showSign: true })}</span>
-            <span>({formatPercent(summary.totalUnrealizedPercent)})</span>
+            <MorphIcon iconKey={isPnlUp ? 'up' : 'down'}>
+              {isPnlUp ? (
+                <ArrowUpRight className="w-3.5 h-3.5" />
+              ) : (
+                <ArrowDownRight className="w-3.5 h-3.5" />
+              )}
+            </MorphIcon>
+            <AnimatedNumber value={summary.totalUnrealizedPnl} format={fmtSignedMoney} />
+            <span>
+              (<AnimatedNumber value={summary.totalUnrealizedPercent} format={fmtPct} />)
+            </span>
           </div>
           <span className="text-[12px] text-ink-subtle">總未實現損益</span>
         </div>
-      </div>
+      </SpotlightCard>
 
-      {/* 3 Secondary KPI Cards */}
+      {/* 3 Secondary KPI Cards with Mouse Spotlight + Animated Number Counter */}
       <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-3 md:gap-4">
-        <div className="surface-card p-4 md:p-5 flex flex-col justify-between col-span-2 sm:col-span-1 min-w-0">
+        <SpotlightCard className="p-4 md:p-5 flex flex-col justify-between col-span-2 sm:col-span-1 min-w-0">
           <div className="flex items-center justify-between">
             <span className="text-[12px] text-ink-subtle">今日帳面損益</span>
             <TrendingUp className="w-4 h-4 text-ink-tertiary shrink-0" />
@@ -64,40 +82,41 @@ export const HeroNetWorth: React.FC<HeroNetWorthProps> = ({
               className="text-[18px] xl:text-[21px] font-semibold font-mono-num tracking-[-0.02em] truncate"
               style={{ color: isDayUp ? 'var(--market-up)' : 'var(--market-down)' }}
             >
-              {formatMoney(summary.totalDayPnl, currency, { showSign: true })}
+              <AnimatedNumber value={summary.totalDayPnl} format={fmtSignedMoney} />
             </div>
             <div
               className="mt-1 text-[12px] font-mono-num"
               style={{ color: isDayUp ? 'var(--market-up)' : 'var(--market-down)' }}
             >
-              {formatPercent(summary.totalDayPercent)} 今日變動
+              <AnimatedNumber value={summary.totalDayPercent} format={fmtPct} /> 今日變動
             </div>
           </div>
-        </div>
+        </SpotlightCard>
 
-        <div className="surface-card p-4 md:p-5 flex flex-col justify-between min-w-0">
+        <SpotlightCard className="p-4 md:p-5 flex flex-col justify-between min-w-0">
           <div className="flex items-center justify-between">
             <span className="text-[12px] text-ink-subtle">總投入成本</span>
             <Layers className="w-4 h-4 text-ink-tertiary shrink-0" />
           </div>
           <div className="mt-2.5 min-w-0">
             <div className="text-[18px] xl:text-[21px] font-semibold font-mono-num tracking-[-0.02em] text-ink truncate">
-              {formatMoney(summary.totalCost, currency)}
+              <AnimatedNumber value={summary.totalCost} format={fmtMoney} />
             </div>
             <div className="mt-1 text-[11.5px] text-ink-subtle">
               橫跨 {summary.categoryBreakdown.length} 類資產
             </div>
           </div>
-        </div>
+        </SpotlightCard>
 
-        <div className="surface-card p-4 md:p-5 flex flex-col justify-between min-w-0">
+        <SpotlightCard className="p-4 md:p-5 flex flex-col justify-between min-w-0">
           <div className="flex items-center justify-between">
             <span className="text-[12px] text-ink-subtle">追蹤標的數</span>
             <span className="w-2 h-2 rounded-full bg-accent shrink-0" />
           </div>
           <div className="mt-2.5 min-w-0">
             <div className="text-[18px] xl:text-[21px] font-semibold font-mono-num tracking-[-0.02em] text-ink">
-              {holdingCount} <span className="text-[13px] font-normal text-ink-subtle">檔</span>
+              <AnimatedNumber value={holdingCount} format={fmtCount} />{' '}
+              <span className="text-[13px] font-normal text-ink-subtle">檔</span>
             </div>
             <div className="mt-1 text-[11.5px] text-ink-subtle truncate">
               {summary.categoryBreakdown[0]
@@ -105,7 +124,7 @@ export const HeroNetWorth: React.FC<HeroNetWorthProps> = ({
                 : '尚無持倉'}
             </div>
           </div>
-        </div>
+        </SpotlightCard>
       </div>
     </div>
   );

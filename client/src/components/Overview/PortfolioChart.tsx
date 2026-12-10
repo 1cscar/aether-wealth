@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
 import {
   Area,
   AreaChart,
@@ -21,6 +22,7 @@ import {
 import { cloudClient } from '../../sync/cloudClient';
 import { formatMoney, formatPercent } from '../../utils/format';
 import { getChartTheme, getMarketColors, getNumFontFamily } from '../../utils/theme';
+import { SPRING_SNAPPY, SpotlightCard } from '../Motion/MotionPrimitives';
 
 interface PortfolioChartProps {
   currency: CurrencyCode;
@@ -196,7 +198,7 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
     : 100;
 
   return (
-    <div className="surface-card p-5 md:p-6 flex flex-col">
+    <SpotlightCard className="p-5 md:p-6 flex flex-col">
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4 md:mb-5">
         <div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -222,19 +224,29 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
         </div>
 
         <div className="flex items-center p-0.5 rounded-full bg-canvas border border-hairline">
-          {RANGES.map((r) => (
-            <button
-              key={r.id}
-              onClick={() => setRange(r.id)}
-              className={`px-2.5 md:px-3 py-1 rounded-full text-[11.5px] md:text-[12px] font-mono-num transition-colors cursor-pointer ${
-                range === r.id
-                  ? 'bg-surface-3 text-ink border border-hairline-strong font-medium'
-                  : 'text-ink-subtle hover:text-ink-muted border border-transparent'
-              }`}
-            >
-              {r.label}
-            </button>
-          ))}
+          {RANGES.map((r) => {
+            const active = range === r.id;
+            return (
+              <motion.button
+                key={r.id}
+                whileTap={{ scale: 0.94 }}
+                transition={SPRING_SNAPPY}
+                onClick={() => setRange(r.id)}
+                className={`relative px-2.5 md:px-3 py-1 rounded-full text-[11.5px] md:text-[12px] font-mono-num transition-colors cursor-pointer ${
+                  active ? 'text-ink font-medium' : 'text-ink-subtle hover:text-ink-muted'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="chart-range-pill"
+                    transition={SPRING_SNAPPY}
+                    className="absolute inset-0 rounded-full bg-surface-3 border border-hairline-strong"
+                  />
+                )}
+                <span className="relative z-10">{r.label}</span>
+              </motion.button>
+            );
+          })}
         </div>
       </div>
 
@@ -307,6 +319,6 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
           </ResponsiveContainer>
         )}
       </div>
-    </div>
+    </SpotlightCard>
   );
 };

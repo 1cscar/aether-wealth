@@ -3,6 +3,7 @@ import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { CurrencyCode, PortfolioSummary, ThemeMode } from '../../types';
 import { formatMoney, formatPercent } from '../../utils/format';
 import { getChartTheme } from '../../utils/theme';
+import { SpotlightCard } from '../Motion/MotionPrimitives';
 
 interface AllocationChartProps {
   summary: PortfolioSummary;
@@ -21,7 +22,7 @@ export const AllocationChart: React.FC<AllocationChartProps> = ({
   const ct = getChartTheme(theme);
 
   return (
-    <div className="surface-card p-5 md:p-6 flex flex-col justify-between h-full">
+    <SpotlightCard className="p-5 md:p-6 flex flex-col justify-between h-full">
       <div>
         <h2 className="text-[15px] font-medium text-ink tracking-[-0.01em]">
           資產類別配置
@@ -119,6 +120,6 @@ export const AllocationChart: React.FC<AllocationChartProps> = ({
           </div>
         </>
       )}
-    </div>
+    </SpotlightCard>
   );
 };

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { motion } from 'framer-motion';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -11,6 +12,7 @@ import {
   RefreshCw,
   Trash2,
 } from 'lucide-react';
+import { lightsplitClient } from '../../sync/lightsplitClient';
 import {
   CurrencyCode,
   LightsplitExpense,
@@ -20,6 +22,12 @@ import {
   TxType,
 } from '../../types';
 import { formatMoney } from '../../utils/format';
+import {
+  MagneticButton,
+  MotionButton,
+  SPRING_SNAPPY,
+  SpotlightCard,
+} from '../Motion/MotionPrimitives';
 
 interface ExpensesViewProps {
   transactions: Transaction[];
@@ -88,9 +96,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
     setLsLoading(true);
     setLsError(null);
     try {
-      const res = await fetch(`/api/lightsplit/ledgers/${encodeURIComponent(ledgerId)}/expenses`);
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || '讀取帳本明細失敗');
+      const data = await lightsplitClient.getLedgerExpenses(ledgerId);
       setLsExpenses(data.expenses || []);
       setLsRawSummary(data.rawSummary || '');
     } catch (err) {
@@ -104,15 +110,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
     setLsLoading(true);
     setLsError(null);
     try {
-      const statusRes = await fetch('/api/lightsplit/status');
-      const ct = statusRes.headers.get('content-type') || '';
-      if (!statusRes.ok || !ct.includes('application/json')) {
-        setSourceMode('local');
-        setLedgers([]);
-        setLsExpenses([]);
-        return;
-      }
-      const statusData = (await statusRes.json()) as LightsplitStatus;
+      const statusData = lightsplitClient.getStatus();
       setLsStatus(statusData);
 
       if (!statusData.connected) {
@@ -121,21 +119,14 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
         return;
       }
 
-      const ledgersRes = await fetch('/api/lightsplit/ledgers');
-      const ledgersData = await ledgersRes.json();
-      if (!ledgersRes.ok) throw new Error(ledgersData.error || '取得帳本失敗');
-
-      const list = (ledgersData.ledgers || []) as LightsplitLedger[];
+      const ledgersData = await lightsplitClient.listLedgers();
+      const list = ledgersData.ledgers || [];
       setLedgers(list);
 
       let activeId = statusData.selectedLedger?.id;
       if (!activeId && list.length > 0) {
         activeId = list[0].id;
-        await fetch('/api/lightsplit/ledgers/select', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: list[0].id, name: list[0].name }),
-        });
+        lightsplitClient.selectLedger(list[0].id, list[0].name);
         setLsStatus((prev) => ({
           ...prev,
           selectedLedger: { id: list[0].id, name: list[0].name },
@@ -162,13 +153,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
     setLsError(null);
     setLsLoading(true);
     try {
-      const res = await fetch('/api/lightsplit/auth/start', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ origin: window.location.origin }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || '無法啟動授權流程');
+      const data = await lightsplitClient.startOAuth();
       window.location.href = data.authorizeUrl;
     } catch (err) {
       setLsError(err instanceof Error ? err.message : '啟動登入失敗');
@@ -181,13 +166,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
     setLsError(null);
     setLsLoading(true);
     try {
-      const res = await fetch('/api/lightsplit/token', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: manualToken }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Token 驗證失敗');
+      await lightsplitClient.setManualToken(manualToken);
       setManualToken('');
       setShowManualToken(false);
       await loadLightsplitData();
@@ -198,7 +177,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   };
 
   const handleLogout = async () => {
-    await fetch('/api/lightsplit/logout', { method: 'POST' });
+    await lightsplitClient.logout();
     setLsStatus({
       connected: false,
       userLabel: '',
@@ -212,11 +191,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   };
 
   const handleSelectLedger = async (ledger: LightsplitLedger) => {
-    await fetch('/api/lightsplit/ledgers/select', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: ledger.id, name: ledger.name }),
-    });
+    lightsplitClient.selectLedger(ledger.id, ledger.name);
     setLsStatus((prev) => ({
       ...prev,
       selectedLedger: { id: ledger.id, name: ledger.name },
@@ -232,19 +207,13 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
     setLsSubmitting(true);
     setLsError(null);
     try {
-      const res = await fetch(`/api/lightsplit/ledgers/${encodeURIComponent(ledgerId)}/expenses`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: lsTitle.trim(),
-          amount: amt,
-          currency: lsCurrency,
-          category: lsCategory,
-          date: lsDate,
-        }),
+      await lightsplitClient.addLedgerExpense(ledgerId, {
+        title: lsTitle.trim(),
+        amount: amt,
+        currency: lsCurrency,
+        category: lsCategory,
+        date: lsDate,
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || '寫入 Lightsplit 失敗');
       setLsTitle('');
       setLsAmount('');
       await loadLedgerExpenses(ledgerId);
@@ -311,28 +280,42 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   return (
     <div className="space-y-5 md:space-y-6">
       {/* Source Mode Switcher */}
-      <div className="surface-card p-3.5 md:p-4 flex flex-wrap items-center justify-between gap-3">
+      <SpotlightCard className="p-3.5 md:p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
           <div className="flex items-center p-0.5 rounded-full bg-canvas border border-hairline">
             <button
               onClick={() => setSourceMode('lightsplit')}
-              className={`px-3.5 py-1.5 rounded-full text-[12.5px] font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
-                sourceMode === 'lightsplit' ? 'bg-accent text-white' : 'text-ink-subtle hover:text-ink'
+              className={`relative px-3.5 py-1.5 rounded-full text-[12.5px] font-medium transition-colors cursor-pointer flex items-center gap-1.5 ${
+                sourceMode === 'lightsplit' ? 'text-white' : 'text-ink-subtle hover:text-ink'
               }`}
             >
-              <BookOpen className="w-3.5 h-3.5" />
-              <span>Lightsplit 帳本</span>
+              {sourceMode === 'lightsplit' && (
+                <motion.span
+                  layoutId="expenses-mode-pill"
+                  transition={SPRING_SNAPPY}
+                  className="absolute inset-0 rounded-full bg-accent"
+                />
+              )}
+              <BookOpen className="w-3.5 h-3.5 relative z-10" />
+              <span className="relative z-10">Lightsplit 帳本</span>
               {lsStatus.connected && (
-                <span className="w-1.5 h-1.5 rounded-full bg-[var(--market-up)]" />
+                <span className="w-1.5 h-1.5 rounded-full bg-[var(--market-up)] relative z-10" />
               )}
             </button>
             <button
               onClick={() => setSourceMode('local')}
-              className={`px-3.5 py-1.5 rounded-full text-[12.5px] font-medium transition-colors cursor-pointer ${
-                sourceMode === 'local' ? 'bg-accent text-white' : 'text-ink-subtle hover:text-ink'
+              className={`relative px-3.5 py-1.5 rounded-full text-[12.5px] font-medium transition-colors cursor-pointer ${
+                sourceMode === 'local' ? 'text-white' : 'text-ink-subtle hover:text-ink'
               }`}
             >
-              本地記帳
+              {sourceMode === 'local' && (
+                <motion.span
+                  layoutId="expenses-mode-pill"
+                  transition={SPRING_SNAPPY}
+                  className="absolute inset-0 rounded-full bg-accent"
+                />
+              )}
+              <span className="relative z-10">本地記帳</span>
             </button>
           </div>
         </div>
@@ -342,9 +325,9 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
             ? lsStatus.connected
               ? `已登入 Lightsplit · ${lsStatus.selectedLedger?.name || '請選擇帳本'}`
               : '登入 Lightsplit 即可讀取並選擇內部既有帳本'
-            : '儲存在本地 SQLite 資料庫之收支記錄'}
+            : '儲存在本機瀏覽器（登入 GitHub 可跨裝置同步）'}
         </div>
-      </div>
+      </SpotlightCard>
 
       {lightsplitNotice && (
         <div
@@ -361,7 +344,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
       {sourceMode === 'lightsplit' ? (
         !lsStatus.connected ? (
           /* Lightsplit Unauthenticated Card */
-          <div className="surface-card p-6 md:p-8 max-w-2xl mx-auto space-y-5">
+          <SpotlightCard className="p-6 md:p-8 max-w-2xl mx-auto space-y-5">
             <div className="flex items-start gap-4">
               <div className="w-12 h-12 rounded-2xl bg-accent-soft text-accent flex items-center justify-center shrink-0">
                 <BookOpen className="w-6 h-6" />
@@ -384,22 +367,22 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
             )}
 
             <div className="flex flex-wrap items-center gap-3">
-              <button
+              <MagneticButton
                 onClick={handleStartOAuth}
                 disabled={lsLoading}
-                className="px-5 py-2.5 rounded-full bg-accent hover:bg-accent-hover text-white text-[13px] font-medium flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                className="px-5 py-2.5 rounded-full bg-accent hover:bg-accent-hover text-white text-[13px] font-medium flex items-center gap-2 cursor-pointer disabled:opacity-50 shadow-[0_0_22px_rgba(94,106,210,0.28)]"
               >
                 <ExternalLink className="w-4 h-4" />
                 <span>{lsLoading ? '連線授權中...' : '登入 Lightsplit 帳號'}</span>
-              </button>
+              </MagneticButton>
 
-              <button
+              <MotionButton
                 type="button"
                 onClick={() => setShowManualToken(!showManualToken)}
                 className="px-4 py-2.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-[12.5px] text-ink-muted flex items-center gap-1.5 cursor-pointer"
               >
                 <KeyRound className="w-3.5 h-3.5" /> 進階：貼上 Access Token
-              </button>
+              </MotionButton>
             </div>
 
             {showManualToken && (
@@ -419,17 +402,17 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                     placeholder="貼上 Bearer Token..."
                     className="flex-1 px-3.5 py-2 rounded-xl bg-canvas border border-hairline focus:border-accent outline-none text-[13px] font-mono-num text-ink"
                   />
-                  <button
+                  <MotionButton
                     type="submit"
                     disabled={lsLoading}
                     className="px-4 py-2 rounded-full bg-accent hover:bg-accent-hover text-white text-[12.5px] font-medium cursor-pointer"
                   >
                     驗證連線
-                  </button>
+                  </MotionButton>
                 </div>
               </form>
             )}
-          </div>
+          </SpotlightCard>
         ) : (
           /* Lightsplit Authenticated Ledger Workspace */
           <div className="space-y-5">

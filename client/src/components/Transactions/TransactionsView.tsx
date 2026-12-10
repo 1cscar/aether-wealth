@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
+import { motion } from 'framer-motion';
 import { Plus, Trash2 } from 'lucide-react';
 import { CurrencyCode, EnrichedHolding, Transaction, TxType } from '../../types';
 import { formatMoney, formatQuantity, formatUnitPrice } from '../../utils/format';
 import { AssetAvatar } from '../Common/AssetAvatar';
+import { MotionButton, SPRING_SNAPPY, SpotlightCard } from '../Motion/MotionPrimitives';
 
 interface TransactionsViewProps {
   transactions: Transaction[];
@@ -85,24 +87,38 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
 
   return (
     <div className="space-y-5">
-      <div className="surface-card p-4 md:p-5 flex flex-wrap items-center justify-between gap-3">
+      <SpotlightCard className="p-4 md:p-5 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-          {(['all', 'buy', 'sell', 'dividend'] as const).map((t) => (
-            <button
-              key={t}
-              onClick={() => setFilterType(t)}
-              className={`px-3 py-1.5 rounded-full text-[12px] shrink-0 cursor-pointer ${
-                filterType === t
-                  ? 'bg-accent text-white font-medium'
-                  : 'bg-surface-2 text-ink-subtle border border-hairline hover:text-ink'
-              }`}
-            >
-              {t === 'all' ? '全部交易' : TX_BADGE[t].label}
-            </button>
-          ))}
+          {(['all', 'buy', 'sell', 'dividend'] as const).map((t) => {
+            const active = filterType === t;
+            return (
+              <motion.button
+                key={t}
+                whileTap={{ scale: 0.95 }}
+                transition={SPRING_SNAPPY}
+                onClick={() => setFilterType(t)}
+                className={`relative px-3 py-1.5 rounded-full text-[12px] shrink-0 cursor-pointer ${
+                  active
+                    ? 'text-white font-medium'
+                    : 'bg-surface-2 text-ink-subtle border border-hairline hover:text-ink'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId="tx-filter-pill"
+                    transition={SPRING_SNAPPY}
+                    className="absolute inset-0 rounded-full bg-accent"
+                  />
+                )}
+                <span className="relative z-10">
+                  {t === 'all' ? '全部交易' : TX_BADGE[t].label}
+                </span>
+              </motion.button>
+            );
+          })}
         </div>
 
-        <button
+        <MotionButton
           onClick={() => {
             if (!holdingId && holdings[0]) setHoldingId(String(holdings[0].id));
             if (selectedHolding && !unitPrice) setUnitPrice(String(selectedHolding.livePrice));
@@ -111,8 +127,8 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
           className="px-3.5 py-1.5 rounded-full bg-surface-3 hover:bg-surface-2 border border-hairline-strong text-[12.5px] text-ink flex items-center gap-1.5 cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" /> 新增交易紀錄
-        </button>
-      </div>
+        </MotionButton>
+      </SpotlightCard>
 
       {showForm && holdings.length > 0 && (
         <form onSubmit={handleSubmit} className="surface-card p-5 space-y-4">
@@ -230,6 +246,8 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                     <AssetAvatar
                       logoUrl={matched?.logo_url}
                       symbol={tx.symbol || '?'}
+                      categoryId={tx.category_id || matched?.category_id}
+                      currency={tx.currency}
                       color={badge.color}
                       size="sm"
                     />
@@ -311,6 +329,8 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                           <AssetAvatar
                             logoUrl={matched?.logo_url}
                             symbol={tx.symbol || '?'}
+                            categoryId={tx.category_id || matched?.category_id}
+                            currency={tx.currency}
                             color={badge.color}
                             size="sm"
                           />
@@ -328,12 +348,13 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
                       </td>
                       <td className="py-3 px-4 text-ink-subtle text-[12px]">{tx.note || '—'}</td>
                       <td className="py-3 px-4 text-right">
-                        <button
+                        <MotionButton
                           onClick={() => onDeleteTransaction(tx.id)}
+                          title="刪除交易紀錄（可復原）"
                           className="p-1.5 rounded hover:bg-[var(--market-down-bg)] text-ink-subtle hover:text-[var(--market-down)] cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        </MotionButton>
                       </td>
                     </tr>
                   );

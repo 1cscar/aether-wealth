@@ -213,8 +213,14 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
       <div className="w-full sm:max-w-lg bg-surface-1 border border-hairline rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col pb-[env(safe-area-inset-bottom)]">
         <div className="px-5 md:px-6 py-4 border-b border-hairline flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            {(logoUrl || editingHolding) && (
-              <AssetAvatar logoUrl={logoUrl} symbol={symbol || '?'} size="sm" />
+            {(logoUrl || editingHolding || symbol) && (
+              <AssetAvatar
+                logoUrl={logoUrl}
+                symbol={symbol || '?'}
+                categoryId={categoryId}
+                currency={currency}
+                size="sm"
+              />
             )}
             <div className="min-w-0">
               <h3 className="text-[15px] md:text-[16px] font-semibold text-ink truncate">
@@ -312,7 +318,13 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
                     className="w-full px-3.5 py-2.5 flex items-center justify-between hover:bg-surface-2 text-left cursor-pointer gap-2"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <AssetAvatar logoUrl={item.logo_url} symbol={item.symbol} size="sm" />
+                      <AssetAvatar
+                        logoUrl={item.logo_url}
+                        symbol={item.symbol}
+                        categoryId={item.categoryId}
+                        currency={item.currency}
+                        size="sm"
+                      />
                       <div className="min-w-0">
                         <div className="text-[13px] font-medium text-ink truncate">
                           <span className="font-mono-num mr-2">{item.symbol}</span>

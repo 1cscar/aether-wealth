@@ -1,6 +1,13 @@
 import React from 'react';
+import { motion } from 'framer-motion';
 import { Cloud, Moon, Plus, Radio, RefreshCw, Sun } from 'lucide-react';
 import { AccountStatus, AppSettings, ColorScheme, CurrencyCode, NavTab } from '../../types';
+import {
+  ExpandingButton,
+  MagneticButton,
+  MorphIcon,
+  SPRING_SNAPPY,
+} from '../Motion/MotionPrimitives';
 import { NAV_ITEMS } from './Sidebar';
 
 interface TopBarProps {
@@ -84,53 +91,71 @@ export const TopBar: React.FC<TopBarProps> = ({
             <span className="font-mono-num text-ink-muted font-medium">{fxRate.toFixed(2)}</span>
           </div>
 
-          <button
+          {/* Theme Toggle with Icon Morphing + Expanding Button */}
+          <ExpandingButton
             onClick={toggleTheme}
             title={settings.theme === 'black' ? '切換為白底模式' : '切換為純黑模式'}
-            className="p-2 md:px-2.5 md:py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-ink-muted hover:text-ink transition-colors flex items-center gap-1.5 text-[12px] cursor-pointer"
-          >
-            {settings.theme === 'black' ? (
-              <>
-                <Sun className="w-3.5 h-3.5 text-amber-400" />
-                <span className="hidden lg:inline">白底</span>
-              </>
-            ) : (
-              <>
-                <Moon className="w-3.5 h-3.5 text-accent" />
-                <span className="hidden lg:inline">純黑</span>
-              </>
-            )}
-          </button>
+            label={settings.theme === 'black' ? '白底' : '純黑'}
+            className="p-2 md:px-2.5 md:py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-ink-muted hover:text-ink text-[12px] cursor-pointer"
+            icon={
+              <MorphIcon iconKey={settings.theme}>
+                {settings.theme === 'black' ? (
+                  <Sun className="w-3.5 h-3.5 text-amber-400" />
+                ) : (
+                  <Moon className="w-3.5 h-3.5 text-accent" />
+                )}
+              </MorphIcon>
+            }
+          />
 
+          {/* Currency Switcher with Spring Tab Indicator */}
           <div className="flex items-center p-0.5 rounded-full bg-surface-1 border border-hairline">
-            {(['TWD', 'USD'] as CurrencyCode[]).map((c) => (
-              <button
-                key={c}
-                onClick={() => toggleCurrency(c)}
-                className={`px-2 md:px-2.5 py-1 rounded-full text-[11px] md:text-[12px] font-mono-num transition-colors cursor-pointer ${
-                  settings.display_currency === c
-                    ? 'bg-accent text-white font-medium'
-                    : 'text-ink-subtle hover:text-ink-muted'
-                }`}
-              >
-                {c}
-              </button>
-            ))}
+            {(['TWD', 'USD'] as CurrencyCode[]).map((c) => {
+              const active = settings.display_currency === c;
+              return (
+                <motion.button
+                  key={c}
+                  whileTap={{ scale: 0.94 }}
+                  transition={SPRING_SNAPPY}
+                  onClick={() => toggleCurrency(c)}
+                  className={`relative px-2 md:px-2.5 py-1 rounded-full text-[11px] md:text-[12px] font-mono-num transition-colors cursor-pointer ${
+                    active ? 'text-white font-medium' : 'text-ink-subtle hover:text-ink-muted'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="currency-pill"
+                      transition={SPRING_SNAPPY}
+                      className="absolute inset-0 rounded-full bg-accent"
+                    />
+                  )}
+                  <span className="relative z-10">{c}</span>
+                </motion.button>
+              );
+            })}
           </div>
 
-          <button
+          {/* Color Scheme Toggle with Icon Morphing + Expanding Button */}
+          <ExpandingButton
             onClick={() => toggleColorScheme(settings.color_scheme === 'us' ? 'tw' : 'us')}
             title="切換漲跌顏色慣例"
-            className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-[12px] text-ink-muted transition-colors cursor-pointer"
-          >
-            <RefreshCw className="w-3 h-3 text-ink-subtle" />
-            <span className="hidden md:inline">
-              {settings.color_scheme === 'us' ? '綠漲紅跌' : '紅漲綠跌'}
-            </span>
-          </button>
+            label={settings.color_scheme === 'us' ? '綠漲紅跌' : '紅漲綠跌'}
+            className="hidden sm:inline-flex p-2 md:px-2.5 md:py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-[12px] text-ink-muted hover:text-ink cursor-pointer"
+            icon={
+              <motion.span
+                animate={{ rotate: settings.color_scheme === 'us' ? 0 : 180 }}
+                transition={SPRING_SNAPPY}
+                className="inline-flex"
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-ink-subtle" />
+              </motion.span>
+            }
+          />
 
           {/* Optional GitHub Account / Sync Shortcut */}
-          <button
+          <motion.button
+            whileTap={{ scale: 0.95 }}
+            transition={SPRING_SNAPPY}
             onClick={onOpenAccountModal}
             title={
               accountStatus.loggedIn
@@ -158,18 +183,20 @@ export const TopBar: React.FC<TopBarProps> = ({
             <span className="hidden lg:inline max-w-[96px] truncate">
               {accountStatus.loggedIn ? `@${accountStatus.username}` : 'GitHub 登入'}
             </span>
-          </button>
+          </motion.button>
 
-          <button
+          {/* Primary CTA: Magnetic Button + Button Press */}
+          <MagneticButton
             onClick={onOpenAddModal}
             className="flex items-center gap-1 px-3 py-1.5 md:px-3.5 md:py-2 rounded-full bg-accent hover:bg-accent-hover text-white text-[12.5px] md:text-[13px] font-medium transition-colors cursor-pointer shadow-[0_0_20px_rgba(94,106,210,0.22)]"
           >
             <Plus className="w-4 h-4" />
             <span className="hidden sm:inline">新增資產</span>
-          </button>
+          </MagneticButton>
         </div>
       </header>
 
+      {/* Mobile Bottom Nav with Spring Tab Indicator */}
       <nav
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-hairline backdrop-blur-lg grid grid-cols-6 pt-1.5 pb-[calc(0.35rem+env(safe-area-inset-bottom))]"
         style={{ backgroundColor: 'var(--bg-nav-mobile)' }}
@@ -178,16 +205,25 @@ export const TopBar: React.FC<TopBarProps> = ({
           const Icon = item.icon;
           const active = activeTab === item.id;
           return (
-            <button
+            <motion.button
               key={item.id}
+              whileTap={{ scale: 0.9 }}
+              transition={SPRING_SNAPPY}
               onClick={() => onSelectTab(item.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 py-1 cursor-pointer ${
+              className={`relative flex flex-col items-center justify-center gap-0.5 py-1 cursor-pointer ${
                 active ? 'text-accent font-medium' : 'text-ink-subtle'
               }`}
             >
+              {active && (
+                <motion.span
+                  layoutId="mobile-nav-indicator"
+                  transition={SPRING_SNAPPY}
+                  className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-7 h-0.5 rounded-full bg-accent"
+                />
+              )}
               <Icon className="w-[18px] h-[18px]" />
               <span className="text-[10px] leading-tight">{item.shortLabel}</span>
-            </button>
+            </motion.button>
           );
         })}
       </nav>

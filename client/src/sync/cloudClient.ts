@@ -499,16 +499,27 @@ export const cloudClient = {
     saveVault(snap);
   },
 
-  deleteHolding(symbol: string, categoryId: string) {
+  deleteHolding(symbol: string, categoryId: string): { syncId: string; label: string } | null {
     const snap = loadVault();
     const target = snap.holdings.find(
       (h) => h.deleted_at_ms === 0 && h.category_id === categoryId && h.symbol === symbol,
     );
-    if (!target) return;
+    if (!target) return null;
     const nowMs = Date.now();
     target.deleted_at_ms = nowMs;
     target.updated_at_ms = nowMs;
     saveVault(snap);
+    return { syncId: target.sync_id, label: `${target.display_name} (${target.symbol})` };
+  },
+
+  restoreHolding(syncId: string): boolean {
+    const snap = loadVault();
+    const target = snap.holdings.find((h) => h.sync_id === syncId);
+    if (!target) return false;
+    target.deleted_at_ms = 0;
+    target.updated_at_ms = Date.now();
+    saveVault(snap);
+    return true;
   },
 
   addTransaction(input: {
@@ -577,15 +588,30 @@ export const cloudClient = {
     saveVault(snap);
   },
 
-  deleteTransaction(txDate: string, totalAmount: number, txType: string) {
+  deleteTransaction(txDate: string, totalAmount: number, txType: string): { syncId: string; label: string } | null {
     const snap = loadVault();
     const target = snap.transactions.find(
       (t) => t.deleted_at_ms === 0 && t.tx_date === txDate && t.total_amount === totalAmount && t.tx_type === txType,
     );
-    if (!target) return;
-    target.deleted_at_ms = Date.now();
+    if (!target) return null;
+    const nowMs = Date.now();
+    target.deleted_at_ms = nowMs;
+    target.updated_at_ms = nowMs;
+    saveVault(snap);
+    return {
+      syncId: target.sync_id,
+      label: target.note || target.symbol || target.expense_category || '交易紀錄',
+    };
+  },
+
+  restoreTransaction(syncId: string): boolean {
+    const snap = loadVault();
+    const target = snap.transactions.find((t) => t.sync_id === syncId);
+    if (!target) return false;
+    target.deleted_at_ms = 0;
     target.updated_at_ms = Date.now();
     saveVault(snap);
+    return true;
   },
 
   createCategory(input: {

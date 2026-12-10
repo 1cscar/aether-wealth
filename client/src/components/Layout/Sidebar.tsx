@@ -1,9 +1,9 @@
 import React from 'react';
+import { motion } from 'framer-motion';
 import {
   Activity,
   BarChart3,
   ChevronLeft,
-  ChevronRight,
   LayoutDashboard,
   Layers,
   Receipt,
@@ -11,6 +11,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { NavTab, ProviderHealth } from '../../types';
+import { MotionButton, SPRING_SNAPPY } from '../Motion/MotionPrimitives';
 
 interface SidebarProps {
   activeTab: NavTab;
@@ -50,8 +51,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   ).length;
 
   return (
-    <aside
-      className={`hidden md:flex flex-col shrink-0 border-r border-hairline bg-surface-1 min-h-screen select-none transition-all duration-200 ${
+    <motion.aside
+      layout
+      transition={SPRING_SNAPPY}
+      className={`hidden md:flex flex-col shrink-0 border-r border-hairline bg-surface-1 min-h-screen select-none ${
         collapsed ? 'w-[76px]' : 'w-60'
       }`}
     >
@@ -67,21 +70,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 AetherWealth
               </div>
               <div className="text-[10.5px] text-ink-subtle tracking-wide truncate">
-                PORTFOLIO APP
+                CLOUD PORTFOLIO
               </div>
             </div>
           )}
         </div>
-        <button
+        <MotionButton
           onClick={onToggleCollapse}
           title={collapsed ? '展開側邊欄' : '收合側邊欄'}
           className="p-1.5 rounded-lg hover:bg-surface-3 text-ink-subtle hover:text-ink cursor-pointer shrink-0"
         >
-          {collapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-        </button>
+          <motion.span
+            animate={{ rotate: collapsed ? 180 : 0 }}
+            transition={SPRING_SNAPPY}
+            className="inline-flex"
+          >
+            <ChevronLeft className="w-4 h-4" />
+          </motion.span>
+        </MotionButton>
       </div>
 
-      {/* Navigation */}
+      {/* Navigation with animated sliding Tab Indicator */}
       <nav className="flex-1 p-2.5 space-y-1">
         {!collapsed && (
           <div className="px-2.5 pt-2 pb-1.5 text-[11px] font-medium uppercase tracking-[0.06em] text-ink-tertiary">
@@ -92,26 +101,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
           const Icon = item.icon;
           const active = activeTab === item.id;
           return (
-            <button
+            <motion.button
               key={item.id}
+              whileTap={{ scale: 0.97 }}
+              transition={SPRING_SNAPPY}
               onClick={() => onSelectTab(item.id)}
               title={collapsed ? item.label : undefined}
-              className={`w-full flex items-center ${
+              className={`relative w-full flex items-center ${
                 collapsed ? 'justify-center px-2 py-2.5' : 'gap-3 px-3 py-2'
               } rounded-xl text-[13.5px] transition-colors cursor-pointer ${
                 active
-                  ? 'bg-surface-3 text-ink border border-hairline-strong font-medium'
-                  : 'text-ink-subtle hover:text-ink-muted hover:bg-surface-2 border border-transparent'
+                  ? 'text-ink font-medium'
+                  : 'text-ink-subtle hover:text-ink-muted hover:bg-surface-2/60'
               }`}
             >
-              <Icon className={`w-4 h-4 shrink-0 ${active ? 'text-accent' : 'text-ink-subtle'}`} />
-              {!collapsed && <span>{item.label}</span>}
+              {active && (
+                <motion.span
+                  layoutId="sidebar-active-pill"
+                  transition={SPRING_SNAPPY}
+                  className="absolute inset-0 rounded-xl bg-surface-3 border border-hairline-strong"
+                />
+              )}
+              <Icon
+                className={`w-4 h-4 shrink-0 relative z-10 transition-colors ${
+                  active ? 'text-accent' : 'text-ink-subtle'
+                }`}
+              />
+              {!collapsed && <span className="relative z-10">{item.label}</span>}
               {!collapsed && item.id === 'expenses' && (
-                <span className="ml-auto text-[10px] px-1.5 py-0.5 rounded-full bg-accent-soft text-accent border border-accent/25">
+                <span className="ml-auto relative z-10 text-[10px] px-1.5 py-0.5 rounded-full bg-accent-soft text-accent border border-accent/25">
                   Lightsplit
                 </span>
               )}
-            </button>
+            </motion.button>
           );
         })}
       </nav>
@@ -150,12 +172,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <div className="flex items-center justify-between text-[11px] text-ink-tertiary">
               <span>已連線資料源</span>
               <span className="font-mono-num text-ink-muted">
-                {activeProviders} / {providerHealth.length || 4}
+                {activeProviders} / {providerHealth.length || 3}
               </span>
             </div>
           </div>
         )}
       </div>
-    </aside>
+    </motion.aside>
   );
 };

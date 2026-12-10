@@ -1,4 +1,4 @@
-const CACHE_NAME = 'aetherwealth-shell-v3';
+const CACHE_NAME = 'aetherwealth-shell-v4';
 const SHELL_ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './icon.svg'];
 
 self.addEventListener('install', (event) => {

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
   Activity,
   ArrowLeft,
@@ -33,6 +34,14 @@ import {
 } from '../../types';
 import { formatRelativeTime } from '../../utils/format';
 import { CURRENT_VERSION } from '../../utils/version';
+import {
+  MagneticButton,
+  MorphIcon,
+  MotionButton,
+  SPRING_SMOOTH,
+  SPRING_SNAPPY,
+  SpotlightCard,
+} from '../Motion/MotionPrimitives';
 
 type SettingsSubView = 'main' | 'quotes' | 'categories' | 'backup';
 
@@ -82,7 +91,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenCloudSyncModal,
 }) => {
   const [subView, setSubView] = useState<SettingsSubView>('main');
+  const [subDir, setSubDir] = useState<number>(1);
   const [checkingVersion, setCheckingVersion] = useState(false);
+
+  const goSubView = (next: SettingsSubView) => {
+    setSubDir(next === 'main' ? -1 : 1);
+    setSubView(next);
+  };
   const [copiedMobileLink, setCopiedMobileLink] = useState(false);
   const [syncingNow, setSyncingNow] = useState(false);
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
@@ -138,15 +153,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }
   };
 
+  const renderContent = () => {
   if (subView === 'quotes') {
     return (
       <div className="space-y-5 max-w-4xl">
-        <button
-          onClick={() => setSubView('main')}
+        <MotionButton
+          onClick={() => goSubView('main')}
           className="inline-flex items-center gap-1.5 text-[13px] text-ink-muted hover:text-ink cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" /> 返回帳戶與設定
-        </button>
+        </MotionButton>
 
         <div className="surface-card p-5 md:p-6">
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
@@ -218,12 +234,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   if (subView === 'categories') {
     return (
       <div className="space-y-5 max-w-4xl">
-        <button
-          onClick={() => setSubView('main')}
+        <MotionButton
+          onClick={() => goSubView('main')}
           className="inline-flex items-center gap-1.5 text-[13px] text-ink-muted hover:text-ink cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" /> 返回帳戶與設定
-        </button>
+        </MotionButton>
 
         <div className="surface-card p-5 md:p-6 space-y-4">
           <div>
@@ -310,12 +326,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   if (subView === 'backup') {
     return (
       <div className="space-y-5 max-w-4xl">
-        <button
-          onClick={() => setSubView('main')}
+        <MotionButton
+          onClick={() => goSubView('main')}
           className="inline-flex items-center gap-1.5 text-[13px] text-ink-muted hover:text-ink cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" /> 返回帳戶與設定
-        </button>
+        </MotionButton>
 
         <div className="surface-card p-5 md:p-6 space-y-4">
           <div>
@@ -360,7 +376,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   return (
     <div className="space-y-5 max-w-4xl">
       {/* Primary Section: Guest Mode or GitHub Unified Account + Gated Mobile Link */}
-      <div className="surface-card p-5 md:p-6 space-y-5">
+      <SpotlightCard className="p-5 md:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-4 min-w-0">
             {accountStatus.loggedIn && accountStatus.avatarUrl ? (
@@ -455,12 +471,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </button>
               </>
             ) : (
-              <button
+              <MagneticButton
                 onClick={onOpenCloudSyncModal}
-                className="px-4 py-2 rounded-full bg-accent hover:bg-accent-hover text-white text-[12.5px] font-medium flex items-center gap-1.5 cursor-pointer"
+                className="px-4 py-2 rounded-full bg-accent hover:bg-accent-hover text-white text-[12.5px] font-medium flex items-center gap-1.5 cursor-pointer shadow-[0_0_20px_rgba(94,106,210,0.25)]"
               >
                 <Cloud className="w-3.5 h-3.5" /> 使用 GitHub 登入
-              </button>
+              </MagneticButton>
             )}
           </div>
         </div>
@@ -477,20 +493,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
               <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface-2 border border-hairline">
                 <span className="font-mono-num text-[12px] text-ink truncate">{mobileLoginUrl}</span>
-                <button
+                <MotionButton
                   onClick={handleCopyMobileUrl}
                   className="px-3 py-1 rounded-full bg-accent hover:bg-accent-hover text-[11.5px] text-white flex items-center gap-1 shrink-0 cursor-pointer"
                 >
-                  {copiedMobileLink ? (
-                    <>
-                      <Check className="w-3 h-3" /> 已複製
-                    </>
-                  ) : (
-                    <>
-                      <Copy className="w-3 h-3" /> 複製手機端登入連結
-                    </>
-                  )}
-                </button>
+                  <MorphIcon iconKey={copiedMobileLink ? 'check' : 'copy'}>
+                    {copiedMobileLink ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                  </MorphIcon>
+                  <span>{copiedMobileLink ? '已複製' : '複製手機端登入連結'}</span>
+                </MotionButton>
               </div>
             </div>
           ) : (
@@ -506,33 +517,49 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
           )}
         </div>
-      </div>
+      </SpotlightCard>
 
       {/* Preferences & Web Version Check */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        <div className="surface-card p-5 space-y-3.5">
+        <SpotlightCard className="p-5 space-y-3.5">
           <div className="text-[14px] font-medium text-ink">顯示與外觀偏好</div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="flex items-center p-0.5 rounded-full bg-canvas border border-hairline">
               <button
                 onClick={() => onUpdateSettings({ theme: 'black' })}
-                className={`px-3 py-1.5 rounded-full text-[12px] flex items-center gap-1.5 cursor-pointer ${
-                  settings.theme === 'black' ? 'bg-accent text-white font-medium' : 'text-ink-subtle'
+                className={`relative px-3 py-1.5 rounded-full text-[12px] flex items-center gap-1.5 cursor-pointer ${
+                  settings.theme === 'black' ? 'text-white font-medium' : 'text-ink-subtle'
                 }`}
               >
-                <Moon className="w-3.5 h-3.5" /> 純黑底
+                {settings.theme === 'black' && (
+                  <motion.span
+                    layoutId="settings-theme-pill"
+                    transition={SPRING_SNAPPY}
+                    className="absolute inset-0 rounded-full bg-accent"
+                  />
+                )}
+                <Moon className="w-3.5 h-3.5 relative z-10" />
+                <span className="relative z-10">純黑底</span>
               </button>
               <button
                 onClick={() => onUpdateSettings({ theme: 'light' })}
-                className={`px-3 py-1.5 rounded-full text-[12px] flex items-center gap-1.5 cursor-pointer ${
-                  settings.theme === 'light' ? 'bg-accent text-white font-medium' : 'text-ink-subtle'
+                className={`relative px-3 py-1.5 rounded-full text-[12px] flex items-center gap-1.5 cursor-pointer ${
+                  settings.theme === 'light' ? 'text-white font-medium' : 'text-ink-subtle'
                 }`}
               >
-                <Sun className="w-3.5 h-3.5" /> 白底
+                {settings.theme === 'light' && (
+                  <motion.span
+                    layoutId="settings-theme-pill"
+                    transition={SPRING_SNAPPY}
+                    className="absolute inset-0 rounded-full bg-accent"
+                  />
+                )}
+                <Sun className="w-3.5 h-3.5 relative z-10" />
+                <span className="relative z-10">白底</span>
               </button>
             </div>
 
-            <button
+            <MotionButton
               onClick={() =>
                 onUpdateSettings({
                   color_scheme: settings.color_scheme === 'us' ? 'tw' : 'us',
@@ -542,12 +569,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             >
               <RefreshCcw className="w-3.5 h-3.5" />
               {settings.color_scheme === 'us' ? 'OKX 萊姆綠漲 / 洋紅跌' : 'OKX 洋紅漲 / 萊姆綠跌'}
-            </button>
+            </MotionButton>
           </div>
-        </div>
+        </SpotlightCard>
 
         {/* Cloud Web Version System Card */}
-        <div className="surface-card p-5 space-y-3">
+        <SpotlightCard className="p-5 space-y-3">
           <div className="flex items-center justify-between">
             <div className="text-[14px] font-medium text-ink">雲端系統版本檢查</div>
             <span className="px-2.5 py-0.5 rounded-full text-[11.5px] font-mono-num bg-surface-2 border border-hairline text-ink-muted">
@@ -574,7 +601,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <ArrowUpCircle className="w-3.5 h-3.5" /> 更新至新版本 v{versionInfo.latestVersion}
               </button>
             )}
-            <button
+            <MotionButton
               disabled={checkingVersion}
               onClick={async () => {
                 setCheckingVersion(true);
@@ -584,16 +611,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             >
               <RefreshCcw className={`w-3.5 h-3.5 ${checkingVersion ? 'animate-spin' : ''}`} />
               {checkingVersion ? '檢查中...' : '檢查新版本'}
-            </button>
+            </MotionButton>
           </div>
-        </div>
+        </SpotlightCard>
       </div>
 
-      {/* Collapsed Advanced Modules (Click to enter sub-view) */}
-      <div className="surface-card divide-y divide-hairline overflow-hidden">
+      {/* Collapsed Advanced Modules (Click to enter sub-view with Slide Direction) */}
+      <SpotlightCard className="divide-y divide-hairline overflow-hidden">
         <button
-          onClick={() => setSubView('quotes')}
-          className="w-full px-5 py-4 flex items-center justify-between hover:bg-surface-2 transition-colors text-left cursor-pointer"
+          onClick={() => goSubView('quotes')}
+          className="w-full px-5 py-4 flex items-center justify-between hover:bg-surface-2 transition-colors text-left cursor-pointer btn-press"
         >
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-surface-2 border border-hairline flex items-center justify-center text-accent">
@@ -610,8 +637,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </button>
 
         <button
-          onClick={() => setSubView('categories')}
-          className="w-full px-5 py-4 flex items-center justify-between hover:bg-surface-2 transition-colors text-left cursor-pointer"
+          onClick={() => goSubView('categories')}
+          className="w-full px-5 py-4 flex items-center justify-between hover:bg-surface-2 transition-colors text-left cursor-pointer btn-press"
         >
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-surface-2 border border-hairline flex items-center justify-center text-accent">
@@ -628,8 +655,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </button>
 
         <button
-          onClick={() => setSubView('backup')}
-          className="w-full px-5 py-4 flex items-center justify-between hover:bg-surface-2 transition-colors text-left cursor-pointer"
+          onClick={() => goSubView('backup')}
+          className="w-full px-5 py-4 flex items-center justify-between hover:bg-surface-2 transition-colors text-left cursor-pointer btn-press"
         >
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-surface-2 border border-hairline flex items-center justify-center text-accent">
@@ -664,7 +691,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
           <ChevronRight className="w-4 h-4 text-ink-tertiary" />
         </button>
-      </div>
+      </SpotlightCard>
     </div>
+  );
+  };
+
+  return (
+    <AnimatePresence mode="wait" custom={subDir} initial={false}>
+      <motion.div
+        key={subView}
+        custom={subDir}
+        initial={{ opacity: 0, x: subDir * 24 }}
+        animate={{ opacity: 1, x: 0 }}
+        exit={{ opacity: 0, x: -subDir * 24 }}
+        transition={SPRING_SMOOTH}
+      >
+        {renderContent()}
+      </motion.div>
+    </AnimatePresence>
   );
 };

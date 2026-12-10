@@ -389,20 +389,34 @@ export function usePortfolio(
   );
 
   const deleteHolding = useCallback(
-    async (id: number) => {
+    async (id: number): Promise<{ syncId: string; label: string } | null> => {
       if (runtimeMode === 'cloud') {
         const h = holdings.find((x) => x.id === id);
         if (h) {
-          cloudClient.deleteHolding(h.symbol, h.category_id);
+          const removed = cloudClient.deleteHolding(h.symbol, h.category_id);
           loadFromCloud();
           scheduleCloudSyncIfLogged();
+          return removed;
         }
-        return;
+        return null;
       }
       await fetch(`/api/holdings/${id}`, { method: 'DELETE' });
       await refreshAll();
+      return null;
     },
     [runtimeMode, holdings, refreshAll, loadFromCloud],
+  );
+
+  const restoreHolding = useCallback(
+    async (syncId: string) => {
+      if (runtimeMode === 'cloud') {
+        if (cloudClient.restoreHolding(syncId)) {
+          loadFromCloud();
+          scheduleCloudSyncIfLogged();
+        }
+      }
+    },
+    [runtimeMode, loadFromCloud],
   );
 
   const addTransaction = useCallback(
@@ -443,20 +457,34 @@ export function usePortfolio(
   );
 
   const deleteTransaction = useCallback(
-    async (id: number) => {
+    async (id: number): Promise<{ syncId: string; label: string } | null> => {
       if (runtimeMode === 'cloud') {
         const tx = transactions.find((t) => t.id === id);
         if (tx) {
-          cloudClient.deleteTransaction(tx.tx_date, tx.total_amount, tx.tx_type);
+          const removed = cloudClient.deleteTransaction(tx.tx_date, tx.total_amount, tx.tx_type);
           loadFromCloud();
           scheduleCloudSyncIfLogged();
+          return removed;
         }
-        return;
+        return null;
       }
       await fetch(`/api/transactions/${id}`, { method: 'DELETE' });
       await refreshAll();
+      return null;
     },
     [runtimeMode, transactions, refreshAll, loadFromCloud],
+  );
+
+  const restoreTransaction = useCallback(
+    async (syncId: string) => {
+      if (runtimeMode === 'cloud') {
+        if (cloudClient.restoreTransaction(syncId)) {
+          loadFromCloud();
+          scheduleCloudSyncIfLogged();
+        }
+      }
+    },
+    [runtimeMode, loadFromCloud],
   );
 
   const createCategory = useCallback(
@@ -573,8 +601,10 @@ export function usePortfolio(
     addHolding,
     updateHolding,
     deleteHolding,
+    restoreHolding,
     addTransaction,
     deleteTransaction,
+    restoreTransaction,
     createCategory,
     resetDemoData,
     clearAllData,
