@@ -207,6 +207,123 @@ function saveVault(snap: SyncSnapshot): void {
   localStorage.setItem(VAULT_KEY, JSON.stringify(snap));
 }
 
+interface TvScannerQuoteRow {
+  tvSymbol: string;
+  exchange: string;
+  ticker: string;
+  close: number;
+  changePercent: number;
+  changeAbs: number;
+  open: number;
+  high: number;
+  low: number;
+  volume: number;
+  currency: string;
+  description: string;
+  logoid?: string;
+}
+
+const US_EXCHANGES = ['NASDAQ', 'NYSE', 'AMEX', 'ARCA', 'CBOE'] as const;
+const TW_EXCHANGES = ['TWSE', 'TPEX'] as const;
+
+async function fetchTradingViewScannerBatch(
+  tvTickers: string[],
+): Promise<TvScannerQuoteRow[]> {
+  if (tvTickers.length === 0) return [];
+  try {
+    const res = await fetch('https://scanner.tradingview.com/global/scan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({
+        symbols: { tickers: tvTickers },
+        columns: [
+          'close',
+          'change',
+          'change_abs',
+          'open',
+          'high',
+          'low',
+          'volume',
+          'currency',
+          'description',
+          'logoid',
+        ],
+      }),
+    });
+    if (!res.ok) return [];
+    const json = (await res.json()) as {
+      data?: Array<{ s?: string; d?: unknown[] }>;
+    };
+    const rows: TvScannerQuoteRow[] = [];
+    for (const item of json.data || []) {
+      if (!item?.s || !Array.isArray(item.d)) continue;
+      const [exchange, ticker] = item.s.split(':');
+      const d = item.d;
+      const close = Number(d[0]);
+      if (!Number.isFinite(close) || close <= 0) continue;
+      const changePercent = Number(d[1] ?? 0) || 0;
+      const changeAbs = Number(d[2] ?? 0) || 0;
+      const open = Number(d[3] ?? close) || close;
+      const high = Number(d[4] ?? close) || close;
+      const low = Number(d[5] ?? close) || close;
+      const volume = Number(d[6] ?? 0) || 0;
+      const currency = typeof d[7] === 'string' ? d[7] : '';
+      const description = typeof d[8] === 'string' ? d[8] : ticker || '';
+      const logoid = typeof d[9] === 'string' && d[9] ? d[9] : undefined;
+      rows.push({
+        tvSymbol: item.s,
+        exchange: exchange || '',
+        ticker: ticker || '',
+        close,
+        changePercent,
+        changeAbs,
+        open,
+        high,
+        low,
+        volume,
+        currency,
+        description,
+        logoid,
+      });
+    }
+    return rows;
+  } catch {
+    return [];
+  }
+}
+
+function tvRowToLiveQuote(
+  row: TvScannerQuoteRow,
+  categoryId: 'tw_stock' | 'us_stock',
+  symbol: string,
+  displayName?: string,
+): LiveQuote {
+  const prevClose =
+    row.changeAbs !== 0
+      ? row.close - row.changeAbs
+      : row.changePercent !== 0 && 1 + row.changePercent / 100 !== 0
+        ? row.close / (1 + row.changePercent / 100)
+        : row.open || row.close;
+  const change = row.changeAbs !== 0 ? row.changeAbs : row.close - prevClose;
+  return {
+    key: makeQuoteKey(categoryId, symbol),
+    symbol,
+    categoryId,
+    name: displayName || row.description || symbol,
+    price: row.close,
+    prevClose,
+    change,
+    changePercent: row.changePercent,
+    dayHigh: row.high,
+    dayLow: row.low,
+    volume: row.volume,
+    currency: categoryId === 'tw_stock' ? 'TWD' : 'USD',
+    provider: categoryId === 'tw_stock' ? 'twse' : 'yahoo',
+    updatedAt: Date.now(),
+    isLiveStream: false,
+  };
+}
+
 function loadCloudCreds(): CloudCreds | null {
   try {
     const raw = localStorage.getItem(CREDS_KEY) || localStorage.getItem(`${CREDS_KEY}:default`);
@@ -797,6 +914,15 @@ export const cloudClient = {
     lastStats = null;
   },
 
+  saveQuoteCache(quotes: Record<string, LiveQuote>, fxRate?: number): void {
+    const snap = loadVault();
+    snap.quoteCache = { ...(snap.quoteCache || {}), ...quotes };
+    if (typeof fxRate === 'number' && Number.isFinite(fxRate) && fxRate > 15) {
+      snap.fxRate = fxRate;
+    }
+    saveVault(snap);
+  },
+
   async searchMarketCloud(q: string, categoryId?: string): Promise<SearchResult[]> {
     const clean = q.trim().toUpperCase();
     if (!clean) return [];
@@ -836,19 +962,47 @@ export const cloudClient = {
       tasks.push(
         (async () => {
           const code = clean.replace(/\.TWO?$/i, '');
+          const [tvRows, infoName] = await Promise.all([
+            fetchTradingViewScannerBatch(TW_EXCHANGES.map((ex) => `${ex}:${code}`)),
+            (async () => {
+              try {
+                const infoRes = await fetch(
+                  `https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockInfo&data_id=${encodeURIComponent(code)}`,
+                );
+                if (infoRes.ok) {
+                  const infoJson = (await infoRes.json()) as { data?: Array<{ stock_name?: string; type?: string }> };
+                  return infoJson.data?.[0] || null;
+                }
+              } catch {
+                // ignore FinMind CORS failures
+              }
+              return null;
+            })(),
+          ]);
+
+          const preferredRow =
+            TW_EXCHANGES.map((ex) => tvRows.find((r) => r.tvSymbol === `${ex}:${code}`)).find(Boolean) || tvRows[0];
+
+          if (preferredRow) {
+            results.push({
+              symbol: code,
+              name: infoName?.stock_name || preferredRow.description || code,
+              categoryId: 'tw_stock',
+              market: preferredRow.exchange || infoName?.type?.toUpperCase() || 'TWSE',
+              currency: 'TWD',
+              price: preferredRow.close,
+              changePercent: preferredRow.changePercent,
+              logo_url: preferredRow.logoid
+                ? `https://s3-symbol-logo.tradingview.com/${preferredRow.logoid}--big.svg`
+                : resolveTradingViewLogoClient(code, 'tw_stock', 'TWD'),
+            });
+            return;
+          }
+
           try {
-            const [infoRes, pxRes] = await Promise.all([
-              fetch(`https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockInfo&data_id=${encodeURIComponent(code)}`),
-              fetch(`https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id=${encodeURIComponent(code)}&start_date=${start14d}`),
-            ]);
-            let stockName = code;
-            let market = 'TWSE';
-            if (infoRes.ok) {
-              const infoJson = (await infoRes.json()) as { data?: Array<{ stock_name?: string; type?: string }> };
-              const first = infoJson.data?.[0];
-              if (first?.stock_name) stockName = first.stock_name;
-              if (first?.type) market = first.type.toUpperCase();
-            }
+            const pxRes = await fetch(
+              `https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id=${encodeURIComponent(code)}&start_date=${start14d}`,
+            );
             if (pxRes.ok) {
               const pxJson = (await pxRes.json()) as {
                 data?: Array<{ close: number; spread?: number; date: string }>;
@@ -860,9 +1014,9 @@ export const cloudClient = {
                 const pct = prev > 0 ? ((latest.close - prev) / prev) * 100 : 0;
                 results.push({
                   symbol: code,
-                  name: stockName,
+                  name: infoName?.stock_name || code,
                   categoryId: 'tw_stock',
-                  market,
+                  market: infoName?.type?.toUpperCase() || 'TWSE',
                   currency: 'TWD',
                   price: latest.close,
                   changePercent: pct,
@@ -880,6 +1034,26 @@ export const cloudClient = {
     if (categoryId === 'us_stock' || (!categoryId && /^[A-Z.-]{1,10}$/.test(clean))) {
       tasks.push(
         (async () => {
+          const tvRows = await fetchTradingViewScannerBatch(US_EXCHANGES.map((ex) => `${ex}:${clean}`));
+          const preferredRow =
+            US_EXCHANGES.map((ex) => tvRows.find((r) => r.tvSymbol === `${ex}:${clean}`)).find(Boolean) || tvRows[0];
+
+          if (preferredRow) {
+            results.push({
+              symbol: clean,
+              name: preferredRow.description || clean,
+              categoryId: 'us_stock',
+              market: preferredRow.exchange || 'US',
+              currency: 'USD',
+              price: preferredRow.close,
+              changePercent: preferredRow.changePercent,
+              logo_url: preferredRow.logoid
+                ? `https://s3-symbol-logo.tradingview.com/${preferredRow.logoid}--big.svg`
+                : resolveTradingViewLogoClient(clean, 'us_stock', 'USD'),
+            });
+            return;
+          }
+
           try {
             const pxRes = await fetch(
               `https://api.finmindtrade.com/api/v4/data?dataset=USStockPrice&data_id=${encodeURIComponent(clean)}&start_date=${start14d}`,
@@ -914,6 +1088,69 @@ export const cloudClient = {
 
     await Promise.all(tasks);
     return results;
+  },
+
+  async fetchBatchStockQuotesCloud(
+    holdings: Array<{ symbol: string; category_id: string; display_name: string }>,
+  ): Promise<{ quotes: Record<string, LiveQuote>; sparklines: Record<string, number[]> }> {
+    const quotes: Record<string, LiveQuote> = {};
+    const sparklines: Record<string, number[]> = {};
+    const dedup = new Map<string, { symbol: string; code: string; category_id: 'tw_stock' | 'us_stock'; display_name: string }>();
+
+    for (const h of holdings) {
+      if (h.category_id !== 'tw_stock' && h.category_id !== 'us_stock') continue;
+      const clean = h.symbol.trim().toUpperCase();
+      const code = h.category_id === 'tw_stock' ? clean.replace(/\.TWO?$/i, '') : clean;
+      const key = makeQuoteKey(h.category_id, code);
+      if (!dedup.has(key)) {
+        dedup.set(key, {
+          symbol: code,
+          code,
+          category_id: h.category_id,
+          display_name: h.display_name,
+        });
+      }
+    }
+
+    if (dedup.size === 0) return { quotes, sparklines };
+
+    const tvTickers: string[] = [];
+    for (const item of dedup.values()) {
+      const exchanges = item.category_id === 'tw_stock' ? TW_EXCHANGES : US_EXCHANGES;
+      for (const ex of exchanges) {
+        tvTickers.push(`${ex}:${item.code}`);
+      }
+    }
+
+    const tvRows = await fetchTradingViewScannerBatch(tvTickers);
+    const missing: Array<{ symbol: string; category_id: 'tw_stock' | 'us_stock'; display_name: string }> = [];
+
+    for (const [key, item] of dedup.entries()) {
+      const exchanges = item.category_id === 'tw_stock' ? TW_EXCHANGES : US_EXCHANGES;
+      const matched = exchanges
+        .map((ex) => tvRows.find((r) => r.tvSymbol === `${ex}:${item.code}`))
+        .find(Boolean);
+      if (matched) {
+        const quote = tvRowToLiveQuote(matched, item.category_id, item.code, item.display_name);
+        quotes[key] = quote;
+        sparklines[key] = [matched.open || quote.prevClose, quote.price];
+      } else {
+        missing.push(item);
+      }
+    }
+
+    if (missing.length > 0) {
+      const fallbacks = await Promise.all(
+        missing.map((m) => this.fetchStockQuoteCloud(m.symbol, m.category_id, m.display_name)),
+      );
+      for (const fb of fallbacks) {
+        if (!fb) continue;
+        quotes[fb.quote.key] = fb.quote;
+        if (fb.sparkline.length > 0) sparklines[fb.quote.key] = fb.sparkline;
+      }
+    }
+
+    return { quotes, sparklines };
   },
 
   async fetchStockQuoteCloud(

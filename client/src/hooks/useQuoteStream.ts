@@ -110,7 +110,7 @@ export function useQuoteStream(runtimeMode: RuntimeMode, holdings: Holding[]) {
   }, [runtimeMode]);
 
   // Cloud Standalone mode (GitHub Pages):
-  // Direct Binance 200ms WS for Crypto + FinMind CORS live quotes & sparklines for TW/US Stocks + OpenFX!
+  // Direct Binance 200ms WS for Crypto + TradingView Global Scanner batch (3s) for TW/US Stocks + OpenFX!
   const cryptoKeySig = holdings
     .filter((h) => h.category_id === 'crypto')
     .map((h) => h.symbol.toUpperCase())
@@ -128,15 +128,34 @@ export function useQuoteStream(runtimeMode: RuntimeMode, holdings: Holding[]) {
 
     const cloudState = cloudClient.getReadState();
     const bufferQuotes: Record<string, LiveQuote> = { ...cloudState.quoteCache };
-    setFxRate(cloudState.fxRate);
+    let latestFx = cloudState.fxRate || 32.5;
+    setFxRate(latestFx);
     applyQuotesBatch({ ...bufferQuotes });
 
     let cancelled = false;
     let binanceTicks = 0;
+    let stockTicks = 0;
+    let pollingStocks = false;
+    let lastPersistAt = 0;
 
-    cloudClient.fetchPublicFxRate().then((r) => {
-      if (!cancelled && r) setFxRate(r);
-    });
+    const persistQuotes = (force = false) => {
+      if (Object.keys(bufferQuotes).length === 0) return;
+      const now = Date.now();
+      if (!force && now - lastPersistAt < 8_000) return;
+      lastPersistAt = now;
+      cloudClient.saveQuoteCache({ ...bufferQuotes }, latestFx);
+    };
+
+    const refreshFx = () => {
+      cloudClient.fetchPublicFxRate().then((r) => {
+        if (!cancelled && r && Number.isFinite(r) && r > 15) {
+          latestFx = r;
+          setFxRate(r);
+          persistQuotes(true);
+        }
+      });
+    };
+    refreshFx();
 
     const twCount = holdings.filter((h) => h.category_id === 'tw_stock').length;
     const usCount = holdings.filter((h) => h.category_id === 'us_stock').length;
@@ -157,23 +176,23 @@ export function useQuoteStream(runtimeMode: RuntimeMode, holdings: Holding[]) {
         },
         {
           provider: 'twse',
-          label: '台股 FinMind CORS',
-          status: 'polling',
-          mode: '瀏覽器直連公開行情 API (60s)',
+          label: '台股 TradingView 即時批次 (3s)',
+          status: twCount > 0 && stockTs ? 'connected' : 'polling',
+          mode: '瀏覽器直連 TradingView Scanner (3s)',
           lastUpdateAt: stockTs,
           lastError: null,
           subscribedCount: twCount,
-          ticksPerMinute: twCount,
+          ticksPerMinute: stockTicks,
         },
         {
           provider: 'yahoo',
-          label: '美股 FinMind CORS',
-          status: 'polling',
-          mode: '瀏覽器直連公開行情 API (60s)',
+          label: '美股 TradingView 即時批次 (3s)',
+          status: usCount > 0 && stockTs ? 'connected' : 'polling',
+          mode: '瀏覽器直連 TradingView Scanner (3s)',
           lastUpdateAt: stockTs,
           lastError: null,
           subscribedCount: usCount,
-          ticksPerMinute: usCount,
+          ticksPerMinute: stockTicks,
         },
       ]);
     };
@@ -188,32 +207,54 @@ export function useQuoteStream(runtimeMode: RuntimeMode, holdings: Holding[]) {
         updateHealth('polling', null);
         return;
       }
-      const settled = await Promise.all(
-        stockHoldings.map((h) =>
-          cloudClient.fetchStockQuoteCloud(h.symbol, h.category_id, h.display_name),
-        ),
-      );
-      if (cancelled) return;
-      const nextSpark: Record<string, number[]> = {};
-      let updatedAny = false;
-      for (const item of settled) {
-        if (!item) continue;
-        bufferQuotes[item.quote.key] = item.quote;
-        if (item.sparkline.length > 0) nextSpark[item.quote.key] = item.sparkline;
-        updatedAny = true;
+      if (pollingStocks) return;
+      pollingStocks = true;
+      try {
+        const result = await cloudClient.fetchBatchStockQuotesCloud(stockHoldings);
+        if (cancelled) return;
+        const entries = Object.entries(result.quotes);
+        if (entries.length > 0) {
+          for (const [key, quote] of entries) {
+            bufferQuotes[key] = quote;
+          }
+          stockTicks += entries.length;
+          if (Object.keys(result.sparklines).length > 0) {
+            setSparklines((prev) => {
+              const merged = { ...prev };
+              for (const [k, pts] of Object.entries(result.sparklines)) {
+                if (!merged[k] || merged[k].length <= 2 || pts.length > 2) {
+                  merged[k] = pts;
+                }
+              }
+              return merged;
+            });
+          }
+          applyQuotesBatch({ ...bufferQuotes });
+          persistQuotes(true);
+          if (cryptoHoldings.length === 0) setWsConnected(true);
+          updateHealth(cryptoHoldings.length > 0 ? 'connected' : 'polling', Date.now());
+        } else {
+          updateHealth(cryptoHoldings.length > 0 ? 'connected' : 'polling', null);
+        }
+      } finally {
+        pollingStocks = false;
       }
-      if (Object.keys(nextSpark).length > 0) {
-        setSparklines((prev) => ({ ...prev, ...nextSpark }));
-      }
-      if (updatedAny) {
-        applyQuotesBatch({ ...bufferQuotes });
-        if (cryptoHoldings.length === 0) setWsConnected(true);
-      }
-      updateHealth(cryptoHoldings.length > 0 ? 'connected' : 'polling', Date.now());
     };
 
     pollStocks();
-    const stockTimer = window.setInterval(pollStocks, 60_000);
+    const stockTimer = window.setInterval(pollStocks, 3_000);
+
+    const handleResumeSync = () => {
+      if (document.hidden) return;
+      pollStocks();
+      refreshFx();
+    };
+    const handleBeforeUnload = () => {
+      persistQuotes(true);
+    };
+    window.addEventListener('focus', handleResumeSync);
+    document.addEventListener('visibilitychange', handleResumeSync);
+    window.addEventListener('beforeunload', handleBeforeUnload);
 
     let ws: WebSocket | null = null;
     let tickTimer: number | null = null;
@@ -282,6 +323,7 @@ export function useQuoteStream(runtimeMode: RuntimeMode, holdings: Holding[]) {
         if (dirty) {
           dirty = false;
           applyQuotesBatch({ ...bufferQuotes });
+          persistQuotes(false);
         }
       }, 200);
     } else {
@@ -292,7 +334,11 @@ export function useQuoteStream(runtimeMode: RuntimeMode, holdings: Holding[]) {
     return () => {
       cancelled = true;
       window.clearInterval(stockTimer);
+      window.removeEventListener('focus', handleResumeSync);
+      document.removeEventListener('visibilitychange', handleResumeSync);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
       if (tickTimer) window.clearInterval(tickTimer);
+      persistQuotes(true);
       ws?.close();
     };
   }, [runtimeMode, cryptoKeySig, stockKeySig]);
