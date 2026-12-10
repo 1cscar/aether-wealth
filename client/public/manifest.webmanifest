@@ -1,6 +1,6 @@
 {
-  "name": "AetherWealth — 整合資產管理",
-  "short_name": "AetherWealth",
+  "name": "Towa — 整合資產管理",
+  "short_name": "Towa",
   "description": "台股、美股、加密貨幣 0.2s 即時報價與統一帳號雲端同步資產管理系統",
   "start_url": "./",
   "scope": "./",

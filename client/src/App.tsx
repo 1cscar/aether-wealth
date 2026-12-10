@@ -366,6 +366,8 @@ export function App() {
                     <TransactionsView
                       transactions={transactions}
                       holdings={enrichedHoldings}
+                      displayCurrency={settings.display_currency}
+                      fxRate={fxRate}
                       onAddTransaction={addTransaction}
                       onDeleteTransaction={handleDeleteTxWithUndo}
                     />

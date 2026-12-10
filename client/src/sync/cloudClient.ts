@@ -3,9 +3,11 @@ import {
   AppSettings,
   AssetCategory,
   CurrencyCode,
+  EnrichedHolding,
   HistoricalPoint,
   HistoryRange,
   Holding,
+  HoldingDividendEstimate,
   LiveQuote,
   SearchResult,
   Transaction,
@@ -297,6 +299,7 @@ function tvRowToLiveQuote(
   categoryId: 'tw_stock' | 'us_stock',
   symbol: string,
   displayName?: string,
+  isLiveStream = false,
 ): LiveQuote {
   const prevClose =
     row.changeAbs !== 0
@@ -320,8 +323,241 @@ function tvRowToLiveQuote(
     currency: categoryId === 'tw_stock' ? 'TWD' : 'USD',
     provider: categoryId === 'tw_stock' ? 'twse' : 'yahoo',
     updatedAt: Date.now(),
-    isLiveStream: false,
+    isLiveStream,
   };
+}
+
+function toCnyesSymbol(categoryId: 'tw_stock' | 'us_stock', symbol: string): string {
+  const clean = symbol.trim().toUpperCase();
+  if (categoryId === 'tw_stock') {
+    return `TWS:${clean.replace(/\.TWO?$/i, '')}:STOCK`;
+  }
+  return `USS:${clean}:STOCK`;
+}
+
+async function fetchCnyesBatchQuotes(
+  items: Array<{ symbol: string; category_id: 'tw_stock' | 'us_stock'; display_name?: string }>,
+): Promise<Record<string, { quote: LiveQuote; cname?: string }>> {
+  if (items.length === 0) return {};
+  const cnyesList = items.map((it) => toCnyesSymbol(it.category_id, it.symbol));
+  const byCnyes = new Map(
+    items.map((it) => [toCnyesSymbol(it.category_id, it.symbol), it]),
+  );
+  try {
+    const res = await fetch(
+      `https://ws.api.cnyes.com/ws/api/v1/quote/quotes/${cnyesList.map(encodeURIComponent).join(',')}`,
+    );
+    if (!res.ok) return {};
+    const json = (await res.json()) as { data?: Array<Record<string, unknown>> };
+    const out: Record<string, { quote: LiveQuote; cname?: string }> = {};
+    const now = Date.now();
+    for (const row of json.data || []) {
+      const csym = typeof row['0'] === 'string' ? row['0'] : '';
+      const meta = byCnyes.get(csym);
+      if (!meta) continue;
+      const price = Number(row['6']);
+      if (!Number.isFinite(price) || price <= 0) continue;
+      const prevCloseRaw = Number(row['21']);
+      const changeRaw = typeof row['11'] === 'number' ? Number(row['11']) : NaN;
+      const pctRaw = typeof row['56'] === 'number' ? Number(row['56']) : NaN;
+      const prevClose =
+        Number.isFinite(prevCloseRaw) && prevCloseRaw > 0 ? prevCloseRaw : price;
+      const change = Number.isFinite(changeRaw) ? changeRaw : price - prevClose;
+      const changePercent = Number.isFinite(pctRaw)
+        ? pctRaw
+        : prevClose > 0
+          ? (change / prevClose) * 100
+          : 0;
+      const cname = typeof row['200009'] === 'string' && row['200009'] ? row['200009'] : undefined;
+      const tsSec = typeof row['200007'] === 'number' ? Number(row['200007']) : 0;
+      const key = makeQuoteKey(meta.category_id, meta.symbol);
+      out[key] = {
+        cname,
+        quote: {
+          key,
+          symbol: meta.symbol,
+          categoryId: meta.category_id,
+          name: meta.display_name || cname || meta.symbol,
+          price,
+          prevClose,
+          change,
+          changePercent,
+          dayHigh: Number(row['12']) > 0 ? Number(row['12']) : undefined,
+          dayLow: Number(row['13']) > 0 ? Number(row['13']) : undefined,
+          volume: Number(row['200013']) > 0 ? Number(row['200013']) : undefined,
+          currency: meta.category_id === 'tw_stock' ? 'TWD' : 'USD',
+          provider: meta.category_id === 'tw_stock' ? 'twse' : 'yahoo',
+          updatedAt: now,
+          sourceTimestamp: tsSec > 0 ? tsSec * 1000 : undefined,
+          isLiveStream: true,
+        },
+      };
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+async function fetchCnyesHistory(
+  symbol: string,
+  categoryId: 'tw_stock' | 'us_stock',
+  range: HistoryRange,
+): Promise<HistoricalPoint[]> {
+  const csym = toCnyesSymbol(categoryId, symbol);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const resolution =
+    range === '1D' ? (categoryId === 'tw_stock' ? '1' : '5') : range === 'ALL' ? 'W' : 'D';
+  const lookbackDays: Record<HistoryRange, number> = {
+    '1D': 4,
+    '1W': 14,
+    '1M': 35,
+    '3M': 95,
+    '1Y': 370,
+    ALL: 1825,
+  };
+  const pastSec = nowSec - (lookbackDays[range] || 35) * 86400;
+  try {
+    const res = await fetch(
+      `https://ws.api.cnyes.com/ws/api/v1/charting/history?resolution=${encodeURIComponent(resolution)}&symbol=${encodeURIComponent(csym)}&from=${nowSec}&to=${pastSec}`,
+    );
+    if (!res.ok) return [];
+    const json = (await res.json()) as {
+      data?: { t?: number[]; c?: number[] } | null;
+    };
+    const ts = json.data?.t || [];
+    const closes = json.data?.c || [];
+    const paired: Array<{ tSec: number; close: number }> = [];
+    for (let i = 0; i < Math.min(ts.length, closes.length); i += 1) {
+      const tSec = Number(ts[i]);
+      const close = Number(closes[i]);
+      if (Number.isFinite(tSec) && tSec > 0 && Number.isFinite(close) && close > 0) {
+        paired.push({ tSec, close });
+      }
+    }
+    if (paired.length === 0) return [];
+    paired.sort((a, b) => a.tSec - b.tSec);
+
+    let sliced = paired;
+    if (range === '1D') {
+      // Keep only the latest trading session (split at >4h overnight/weekend gap)
+      let sessionStartIdx = 0;
+      for (let i = paired.length - 1; i > 0; i -= 1) {
+        if (paired[i].tSec - paired[i - 1].tSec > 4 * 3600) {
+          sessionStartIdx = i;
+          break;
+        }
+      }
+      sliced = paired.slice(sessionStartIdx);
+      if (sliced.length > 96) {
+        const sampled: typeof sliced = [];
+        const step = (sliced.length - 1) / 95;
+        for (let i = 0; i < 95; i += 1) {
+          sampled.push(sliced[Math.round(i * step)]);
+        }
+        sampled.push(sliced[sliced.length - 1]);
+        sliced = sampled;
+      }
+    } else if (range === '1W') {
+      sliced = paired.slice(-7);
+    }
+
+    return sliced.map((bar) => {
+      const time = bar.tSec * 1000;
+      const d = new Date(time);
+      const label =
+        range === '1D'
+          ? `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+          : range === 'ALL'
+            ? `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}`
+            : `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`;
+      return {
+        time,
+        label,
+        close: bar.close,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+interface TvDividendRow {
+  tvSymbol: string;
+  exchange: string;
+  ticker: string;
+  close: number;
+  currency: string;
+  recentExSec: number | null;
+  upcomingExSec: number | null;
+  recentPaySec: number | null;
+  upcomingPaySec: number | null;
+  recentAmt: number;
+  upcomingAmt: number;
+  yieldPct: number;
+  dpsFy: number;
+}
+
+async function fetchTradingViewRegionalDividends(
+  region: 'taiwan' | 'america',
+  tvTickers: string[],
+): Promise<TvDividendRow[]> {
+  if (tvTickers.length === 0) return [];
+  try {
+    const res = await fetch(`https://scanner.tradingview.com/${region}/scan`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: JSON.stringify({
+        symbols: { tickers: tvTickers },
+        columns: [
+          'close',
+          'currency',
+          'dividend_ex_date_recent',
+          'dividend_ex_date_upcoming',
+          'dividend_payment_date_recent',
+          'dividend_payment_date_upcoming',
+          'dividend_amount_recent',
+          'dividend_amount_upcoming',
+          'dividends_yield',
+          'dividends_yield_current',
+          'dps_common_stock_prim_issue_fy',
+        ],
+      }),
+    });
+    if (!res.ok) return [];
+    const json = (await res.json()) as {
+      data?: Array<{ s?: string; d?: unknown[] }>;
+    };
+    const out: TvDividendRow[] = [];
+    for (const item of json.data || []) {
+      if (!item?.s || !Array.isArray(item.d)) continue;
+      const [exchange, ticker] = item.s.split(':');
+      const d = item.d;
+      const numOrNull = (val: unknown) => {
+        const n = Number(val);
+        return Number.isFinite(n) && n > 0 ? n : null;
+      };
+      out.push({
+        tvSymbol: item.s,
+        exchange: exchange || '',
+        ticker: ticker || '',
+        close: Number(d[0]) || 0,
+        currency: typeof d[1] === 'string' ? d[1] : region === 'taiwan' ? 'TWD' : 'USD',
+        recentExSec: numOrNull(d[2]),
+        upcomingExSec: numOrNull(d[3]),
+        recentPaySec: numOrNull(d[4]),
+        upcomingPaySec: numOrNull(d[5]),
+        recentAmt: Number(d[6]) > 0 ? Number(d[6]) : 0,
+        upcomingAmt: Number(d[7]) > 0 ? Number(d[7]) : 0,
+        yieldPct:
+          Number(d[8]) > 0 ? Number(d[8]) : Number(d[9]) > 0 ? Number(d[9]) : 0,
+        dpsFy: Number(d[10]) > 0 ? Number(d[10]) : 0,
+      });
+    }
+    return out;
+  } catch {
+    return [];
+  }
 }
 
 function loadCloudCreds(): CloudCreds | null {
@@ -927,7 +1163,6 @@ export const cloudClient = {
     const clean = q.trim().toUpperCase();
     if (!clean) return [];
     const results: SearchResult[] = [];
-    const start14d = new Date(Date.now() - 14 * 86400_000).toISOString().slice(0, 10);
 
     const tasks: Array<Promise<void>> = [];
 
@@ -962,70 +1197,28 @@ export const cloudClient = {
       tasks.push(
         (async () => {
           const code = clean.replace(/\.TWO?$/i, '');
-          const [tvRows, infoName] = await Promise.all([
+          const [tvRows, cnyesMap] = await Promise.all([
             fetchTradingViewScannerBatch(TW_EXCHANGES.map((ex) => `${ex}:${code}`)),
-            (async () => {
-              try {
-                const infoRes = await fetch(
-                  `https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockInfo&data_id=${encodeURIComponent(code)}`,
-                );
-                if (infoRes.ok) {
-                  const infoJson = (await infoRes.json()) as { data?: Array<{ stock_name?: string; type?: string }> };
-                  return infoJson.data?.[0] || null;
-                }
-              } catch {
-                // ignore FinMind CORS failures
-              }
-              return null;
-            })(),
+            fetchCnyesBatchQuotes([{ symbol: code, category_id: 'tw_stock' }]),
           ]);
 
           const preferredRow =
             TW_EXCHANGES.map((ex) => tvRows.find((r) => r.tvSymbol === `${ex}:${code}`)).find(Boolean) || tvRows[0];
+          const cnyesEntry = cnyesMap[makeQuoteKey('tw_stock', code)];
 
-          if (preferredRow) {
+          if (cnyesEntry || preferredRow) {
             results.push({
               symbol: code,
-              name: infoName?.stock_name || preferredRow.description || code,
+              name: cnyesEntry?.cname || preferredRow?.description || code,
               categoryId: 'tw_stock',
-              market: preferredRow.exchange || infoName?.type?.toUpperCase() || 'TWSE',
+              market: preferredRow?.exchange || 'TWSE',
               currency: 'TWD',
-              price: preferredRow.close,
-              changePercent: preferredRow.changePercent,
-              logo_url: preferredRow.logoid
+              price: cnyesEntry?.quote.price ?? preferredRow!.close,
+              changePercent: cnyesEntry?.quote.changePercent ?? preferredRow!.changePercent,
+              logo_url: preferredRow?.logoid
                 ? `https://s3-symbol-logo.tradingview.com/${preferredRow.logoid}--big.svg`
                 : resolveTradingViewLogoClient(code, 'tw_stock', 'TWD'),
             });
-            return;
-          }
-
-          try {
-            const pxRes = await fetch(
-              `https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id=${encodeURIComponent(code)}&start_date=${start14d}`,
-            );
-            if (pxRes.ok) {
-              const pxJson = (await pxRes.json()) as {
-                data?: Array<{ close: number; spread?: number; date: string }>;
-              };
-              const rows = (pxJson.data || []).sort((a, b) => a.date.localeCompare(b.date));
-              if (rows.length > 0) {
-                const latest = rows[rows.length - 1];
-                const prev = rows.length >= 2 ? rows[rows.length - 2].close : latest.close - (latest.spread || 0);
-                const pct = prev > 0 ? ((latest.close - prev) / prev) * 100 : 0;
-                results.push({
-                  symbol: code,
-                  name: infoName?.stock_name || code,
-                  categoryId: 'tw_stock',
-                  market: infoName?.type?.toUpperCase() || 'TWSE',
-                  currency: 'TWD',
-                  price: latest.close,
-                  changePercent: pct,
-                  logo_url: resolveTradingViewLogoClient(code, 'tw_stock', 'TWD'),
-                });
-              }
-            }
-          } catch {
-            // ignore
           }
         })(),
       );
@@ -1034,53 +1227,27 @@ export const cloudClient = {
     if (categoryId === 'us_stock' || (!categoryId && /^[A-Z.-]{1,10}$/.test(clean))) {
       tasks.push(
         (async () => {
-          const tvRows = await fetchTradingViewScannerBatch(US_EXCHANGES.map((ex) => `${ex}:${clean}`));
+          const [tvRows, cnyesMap] = await Promise.all([
+            fetchTradingViewScannerBatch(US_EXCHANGES.map((ex) => `${ex}:${clean}`)),
+            fetchCnyesBatchQuotes([{ symbol: clean, category_id: 'us_stock' }]),
+          ]);
           const preferredRow =
             US_EXCHANGES.map((ex) => tvRows.find((r) => r.tvSymbol === `${ex}:${clean}`)).find(Boolean) || tvRows[0];
+          const cnyesEntry = cnyesMap[makeQuoteKey('us_stock', clean)];
 
-          if (preferredRow) {
+          if (preferredRow || cnyesEntry) {
             results.push({
               symbol: clean,
-              name: preferredRow.description || clean,
+              name: preferredRow?.description || cnyesEntry?.cname || clean,
               categoryId: 'us_stock',
-              market: preferredRow.exchange || 'US',
+              market: preferredRow?.exchange || 'US',
               currency: 'USD',
-              price: preferredRow.close,
-              changePercent: preferredRow.changePercent,
-              logo_url: preferredRow.logoid
+              price: cnyesEntry?.quote.price ?? preferredRow!.close,
+              changePercent: cnyesEntry?.quote.changePercent ?? preferredRow!.changePercent,
+              logo_url: preferredRow?.logoid
                 ? `https://s3-symbol-logo.tradingview.com/${preferredRow.logoid}--big.svg`
                 : resolveTradingViewLogoClient(clean, 'us_stock', 'USD'),
             });
-            return;
-          }
-
-          try {
-            const pxRes = await fetch(
-              `https://api.finmindtrade.com/api/v4/data?dataset=USStockPrice&data_id=${encodeURIComponent(clean)}&start_date=${start14d}`,
-            );
-            if (pxRes.ok) {
-              const pxJson = (await pxRes.json()) as {
-                data?: Array<{ Close: number; date: string }>;
-              };
-              const rows = (pxJson.data || []).sort((a, b) => a.date.localeCompare(b.date));
-              if (rows.length > 0) {
-                const latest = rows[rows.length - 1];
-                const prev = rows.length >= 2 ? rows[rows.length - 2].Close : latest.Close;
-                const pct = prev > 0 ? ((latest.Close - prev) / prev) * 100 : 0;
-                results.push({
-                  symbol: clean,
-                  name: clean,
-                  categoryId: 'us_stock',
-                  market: 'US',
-                  currency: 'USD',
-                  price: latest.Close,
-                  changePercent: pct,
-                  logo_url: resolveTradingViewLogoClient(clean, 'us_stock', 'USD'),
-                });
-              }
-            }
-          } catch {
-            // ignore
           }
         })(),
       );
@@ -1095,7 +1262,10 @@ export const cloudClient = {
   ): Promise<{ quotes: Record<string, LiveQuote>; sparklines: Record<string, number[]> }> {
     const quotes: Record<string, LiveQuote> = {};
     const sparklines: Record<string, number[]> = {};
-    const dedup = new Map<string, { symbol: string; code: string; category_id: 'tw_stock' | 'us_stock'; display_name: string }>();
+    const dedup = new Map<
+      string,
+      { symbol: string; code: string; category_id: 'tw_stock' | 'us_stock'; display_name: string }
+    >();
 
     for (const h of holdings) {
       if (h.category_id !== 'tw_stock' && h.category_id !== 'us_stock') continue;
@@ -1114,43 +1284,281 @@ export const cloudClient = {
 
     if (dedup.size === 0) return { quotes, sparklines };
 
-    const tvTickers: string[] = [];
-    for (const item of dedup.values()) {
-      const exchanges = item.category_id === 'tw_stock' ? TW_EXCHANGES : US_EXCHANGES;
-      for (const ex of exchanges) {
-        tvTickers.push(`${ex}:${item.code}`);
-      }
-    }
+    const items = Array.from(dedup.values());
+    const cnyesQuotes = await fetchCnyesBatchQuotes(
+      items.map((it) => ({
+        symbol: it.code,
+        category_id: it.category_id,
+        display_name: it.display_name,
+      })),
+    );
 
-    const tvRows = await fetchTradingViewScannerBatch(tvTickers);
-    const missing: Array<{ symbol: string; category_id: 'tw_stock' | 'us_stock'; display_name: string }> = [];
-
+    const missing: typeof items = [];
     for (const [key, item] of dedup.entries()) {
-      const exchanges = item.category_id === 'tw_stock' ? TW_EXCHANGES : US_EXCHANGES;
-      const matched = exchanges
-        .map((ex) => tvRows.find((r) => r.tvSymbol === `${ex}:${item.code}`))
-        .find(Boolean);
-      if (matched) {
-        const quote = tvRowToLiveQuote(matched, item.category_id, item.code, item.display_name);
-        quotes[key] = quote;
-        sparklines[key] = [matched.open || quote.prevClose, quote.price];
+      const hit = cnyesQuotes[key];
+      if (hit) {
+        quotes[key] = hit.quote;
       } else {
         missing.push(item);
       }
     }
 
     if (missing.length > 0) {
-      const fallbacks = await Promise.all(
-        missing.map((m) => this.fetchStockQuoteCloud(m.symbol, m.category_id, m.display_name)),
-      );
-      for (const fb of fallbacks) {
-        if (!fb) continue;
-        quotes[fb.quote.key] = fb.quote;
-        if (fb.sparkline.length > 0) sparklines[fb.quote.key] = fb.sparkline;
+      const tvTickers: string[] = [];
+      for (const item of missing) {
+        const exchanges = item.category_id === 'tw_stock' ? TW_EXCHANGES : US_EXCHANGES;
+        for (const ex of exchanges) {
+          tvTickers.push(`${ex}:${item.code}`);
+        }
+      }
+      const tvRows = await fetchTradingViewScannerBatch(tvTickers);
+      for (const item of missing) {
+        const exchanges = item.category_id === 'tw_stock' ? TW_EXCHANGES : US_EXCHANGES;
+        const matched = exchanges
+          .map((ex) => tvRows.find((r) => r.tvSymbol === `${ex}:${item.code}`))
+          .find(Boolean);
+        if (matched) {
+          const key = makeQuoteKey(item.category_id, item.code);
+          quotes[key] = tvRowToLiveQuote(
+            matched,
+            item.category_id,
+            item.code,
+            item.display_name,
+            true,
+          );
+        }
       }
     }
 
     return { quotes, sparklines };
+  },
+
+  async fetchBatchSparklinesCloud(
+    holdings: Array<{ symbol: string; category_id: string }>,
+  ): Promise<Record<string, number[]>> {
+    const out: Record<string, number[]> = {};
+    const seen = new Set<string>();
+    const tasks: Array<Promise<void>> = [];
+
+    for (const h of holdings) {
+      if (h.category_id === 'cash') continue;
+      const clean = h.symbol.trim().toUpperCase();
+      const code = h.category_id === 'tw_stock' ? clean.replace(/\.TWO?$/i, '') : clean;
+      const key = makeQuoteKey(h.category_id, code);
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      if (h.category_id === 'crypto') {
+        tasks.push(
+          (async () => {
+            try {
+              const res = await fetch(
+                `https://api.binance.com/api/v3/klines?symbol=${encodeURIComponent(code)}&interval=4h&limit=42`,
+              );
+              if (!res.ok) return;
+              const klines = (await res.json()) as Array<[number, string, string, string, string]>;
+              const pts = klines.map((k) => Number(k[4])).filter((v) => Number.isFinite(v) && v > 0);
+              if (pts.length >= 2) out[key] = pts;
+            } catch {
+              // ignore
+            }
+          })(),
+        );
+      } else if (h.category_id === 'tw_stock' || h.category_id === 'us_stock') {
+        const cat = h.category_id;
+        tasks.push(
+          (async () => {
+            const pts = await fetchCnyesHistory(code, cat, '1M');
+            const closes = pts.slice(-8).map((p) => p.close);
+            if (closes.length >= 2) out[key] = closes;
+          })(),
+        );
+      }
+    }
+
+    await Promise.all(tasks);
+    return out;
+  },
+
+  async fetchHoldingsDividendsCloud(
+    holdings: EnrichedHolding[],
+  ): Promise<HoldingDividendEstimate[]> {
+    const twTickers: string[] = [];
+    const usTickers: string[] = [];
+    const twSeen = new Set<string>();
+    const usSeen = new Set<string>();
+
+    for (const h of holdings) {
+      const clean = h.symbol.trim().toUpperCase();
+      if (h.category_id === 'tw_stock') {
+        const code = clean.replace(/\.TWO?$/i, '');
+        if (!twSeen.has(code)) {
+          twSeen.add(code);
+          for (const ex of TW_EXCHANGES) twTickers.push(`${ex}:${code}`);
+        }
+      } else if (h.category_id === 'us_stock') {
+        if (!usSeen.has(clean)) {
+          usSeen.add(clean);
+          for (const ex of US_EXCHANGES) usTickers.push(`${ex}:${clean}`);
+        }
+      }
+    }
+
+    const [twRows, usRows] = await Promise.all([
+      fetchTradingViewRegionalDividends('taiwan', twTickers),
+      fetchTradingViewRegionalDividends('america', usTickers),
+    ]);
+
+    const now = new Date();
+    const startOfTodayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const nowMs = Date.now();
+
+    return holdings.map((h) => {
+      const baseNone: HoldingDividendEstimate = {
+        quoteKey: h.quoteKey,
+        symbol: h.symbol,
+        displayName: h.display_name,
+        categoryId: h.category_id,
+        currency: h.quote_currency,
+        quantity: h.quantity,
+        avgCost: h.avg_cost,
+        livePrice: h.livePrice,
+        hasDividend: false,
+        status: 'none',
+        frequencyLabel: '不定期',
+        payoutsPerYear: 0,
+        exDateMs: null,
+        paymentDateMs: null,
+        lastExDateMs: null,
+        dividendPerShare: 0,
+        annualDividendPerShare: 0,
+        dividendYieldPercent: 0,
+        estimatedNextPayoutNative: 0,
+        estimatedAnnualPayoutNative: 0,
+        yieldOnCostPercent: 0,
+        updatedAt: nowMs,
+      };
+
+      if (h.category_id !== 'tw_stock' && h.category_id !== 'us_stock') {
+        return baseNone;
+      }
+
+      const clean = h.symbol.trim().toUpperCase();
+      const code = h.category_id === 'tw_stock' ? clean.replace(/\.TWO?$/i, '') : clean;
+      const exchanges = h.category_id === 'tw_stock' ? TW_EXCHANGES : US_EXCHANGES;
+      const pool = h.category_id === 'tw_stock' ? twRows : usRows;
+      const row = exchanges
+        .map((ex) => pool.find((r) => r.tvSymbol === `${ex}:${code}`))
+        .find(Boolean);
+
+      if (!row) return baseNone;
+
+      const hasDivSignal = Boolean(
+        row.upcomingExSec ||
+          row.recentExSec ||
+          row.upcomingAmt > 0 ||
+          row.recentAmt > 0 ||
+          row.yieldPct > 0 ||
+          row.dpsFy > 0,
+      );
+      if (!hasDivSignal) return baseNone;
+
+      const close = h.livePrice > 0 ? h.livePrice : row.close;
+      const sampleAmt = row.upcomingAmt > 0 ? row.upcomingAmt : row.recentAmt;
+      const annualDps =
+        row.dpsFy > 0
+          ? row.dpsFy
+          : row.yieldPct > 0 && close > 0
+            ? close * (row.yieldPct / 100)
+            : 0;
+
+      let payoutsPerYear = 1;
+      let frequencyLabel: HoldingDividendEstimate['frequencyLabel'] = '年配息';
+      if (annualDps > 0 && sampleAmt > 0) {
+        const ratio = annualDps / sampleAmt;
+        if (ratio >= 8) {
+          payoutsPerYear = 12;
+          frequencyLabel = '月配息';
+        } else if (ratio >= 2.75) {
+          payoutsPerYear = 4;
+          frequencyLabel = '季配息';
+        } else if (ratio >= 1.5) {
+          payoutsPerYear = 2;
+          frequencyLabel = '半年配';
+        } else {
+          payoutsPerYear = 1;
+          frequencyLabel = '年配息';
+        }
+      } else if (row.upcomingAmt > 0 || row.recentAmt > 0) {
+        payoutsPerYear = 4;
+        frequencyLabel = '季配息';
+      }
+
+      let status: HoldingDividendEstimate['status'] = 'estimated';
+      let exDateMs: number | null = null;
+      let paymentDateMs: number | null = null;
+      const lastExDateMs = row.recentExSec ? row.recentExSec * 1000 : null;
+      let dividendPerShare = sampleAmt;
+
+      if (row.upcomingExSec && row.upcomingExSec * 1000 >= startOfTodayMs) {
+        status = 'confirmed';
+        exDateMs = row.upcomingExSec * 1000;
+        paymentDateMs = row.upcomingPaySec ? row.upcomingPaySec * 1000 : null;
+        if (dividendPerShare <= 0 && annualDps > 0) {
+          dividendPerShare = annualDps / payoutsPerYear;
+        }
+      } else if (row.recentExSec) {
+        status = 'estimated';
+        const stepMonths = Math.max(1, Math.round(12 / payoutsPerYear));
+        const proj = new Date(row.recentExSec * 1000);
+        let guard = 0;
+        while (proj.getTime() < startOfTodayMs && guard < 24) {
+          proj.setMonth(proj.getMonth() + stepMonths);
+          guard += 1;
+        }
+        exDateMs = proj.getTime();
+        if (row.recentPaySec && row.recentPaySec > row.recentExSec) {
+          paymentDateMs = exDateMs + (row.recentPaySec - row.recentExSec) * 1000;
+        }
+        if (dividendPerShare <= 0 && annualDps > 0) {
+          dividendPerShare = annualDps / payoutsPerYear;
+        }
+      } else if (annualDps > 0) {
+        status = 'estimated';
+        dividendPerShare = annualDps / payoutsPerYear;
+      } else {
+        return baseNone;
+      }
+
+      const finalAnnualDps = annualDps > 0 ? annualDps : dividendPerShare * payoutsPerYear;
+      const dividendYieldPercent =
+        row.yieldPct > 0 ? row.yieldPct : close > 0 ? (finalAnnualDps / close) * 100 : 0;
+
+      return {
+        quoteKey: h.quoteKey,
+        symbol: code,
+        displayName: h.display_name,
+        categoryId: h.category_id,
+        currency: h.quote_currency,
+        quantity: h.quantity,
+        avgCost: h.avg_cost,
+        livePrice: close,
+        hasDividend: dividendPerShare > 0 || finalAnnualDps > 0,
+        status,
+        frequencyLabel,
+        payoutsPerYear,
+        exDateMs,
+        paymentDateMs,
+        lastExDateMs,
+        dividendPerShare,
+        annualDividendPerShare: finalAnnualDps,
+        dividendYieldPercent,
+        estimatedNextPayoutNative: h.quantity * dividendPerShare,
+        estimatedAnnualPayoutNative: h.quantity * finalAnnualDps,
+        yieldOnCostPercent: h.avg_cost > 0 ? (finalAnnualDps / h.avg_cost) * 100 : 0,
+        updatedAt: nowMs,
+      };
+    });
   },
 
   async fetchStockQuoteCloud(
@@ -1235,66 +1643,8 @@ export const cloudClient = {
     if (categoryId === 'crypto') {
       return this.fetchCryptoHistoryCloud(symbol, range);
     }
-
-    const daysByRange: Record<HistoryRange, number> = {
-      '1D': 10,
-      '1W': 14,
-      '1M': 35,
-      '3M': 95,
-      '1Y': 370,
-      ALL: 1825,
-    };
-    const days = daysByRange[range] || 35;
-    const startDate = new Date(Date.now() - days * 86400_000).toISOString().slice(0, 10);
-    const clean = symbol.trim().toUpperCase();
-
-    try {
-      if (categoryId === 'tw_stock') {
-        const code = clean.replace(/\.TWO?$/i, '');
-        const res = await fetch(
-          `https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id=${encodeURIComponent(code)}&start_date=${startDate}`,
-        );
-        if (!res.ok) return [];
-        const json = (await res.json()) as { data?: Array<{ date: string; close: number }> };
-        let rows = (json.data || []).filter((r) => typeof r.close === 'number').sort((a, b) => a.date.localeCompare(b.date));
-        if (range === '1D') rows = rows.slice(-5);
-        else if (range === '1W') rows = rows.slice(-7);
-        return rows.map((r) => {
-          const d = new Date(r.date);
-          return {
-            time: d.getTime(),
-            label:
-              range === 'ALL'
-                ? `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}`
-                : `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`,
-            close: r.close,
-          };
-        });
-      }
-
-      if (categoryId === 'us_stock') {
-        const res = await fetch(
-          `https://api.finmindtrade.com/api/v4/data?dataset=USStockPrice&data_id=${encodeURIComponent(clean)}&start_date=${startDate}`,
-        );
-        if (!res.ok) return [];
-        const json = (await res.json()) as { data?: Array<{ date: string; Close: number }> };
-        let rows = (json.data || []).filter((r) => typeof r.Close === 'number').sort((a, b) => a.date.localeCompare(b.date));
-        if (range === '1D') rows = rows.slice(-5);
-        else if (range === '1W') rows = rows.slice(-7);
-        return rows.map((r) => {
-          const d = new Date(r.date);
-          return {
-            time: d.getTime(),
-            label:
-              range === 'ALL'
-                ? `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}`
-                : `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}`,
-            close: r.Close,
-          };
-        });
-      }
-    } catch {
-      return [];
+    if (categoryId === 'tw_stock' || categoryId === 'us_stock') {
+      return fetchCnyesHistory(symbol, categoryId, range);
     }
     return [];
   },

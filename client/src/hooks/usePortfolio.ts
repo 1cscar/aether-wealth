@@ -211,7 +211,9 @@ export function usePortfolio(
 
       const marketValueDisplay = toDisplay(marketValueNative, h.quote_currency);
       const costBasisDisplay = toDisplay(costBasisNative, h.quote_currency);
-      const dayChangeDisplay = toDisplay(h.quantity * (livePrice - prevClose), h.quote_currency);
+      const dayUnitChange =
+        q && Number.isFinite(q.change) ? q.change : livePrice - prevClose;
+      const dayChangeDisplay = toDisplay(h.quantity * dayUnitChange, h.quote_currency);
 
       const unrealizedPnlDisplay = marketValueDisplay - costBasisDisplay;
       const unrealizedPnlPercent =

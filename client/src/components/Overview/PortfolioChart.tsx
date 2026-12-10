@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   Area,
@@ -15,6 +15,7 @@ import {
   ColorScheme,
   CurrencyCode,
   EnrichedHolding,
+  HistoricalPoint,
   HistoryRange,
   PortfolioHistoryPoint,
   RuntimeMode,
@@ -45,6 +46,27 @@ const RANGES: Array<{ id: HistoryRange; label: string }> = [
   { id: '1Y', label: '1Y' },
   { id: 'ALL', label: 'ALL' },
 ];
+
+function toDateKey(ts: number, range: HistoryRange): string {
+  const d = new Date(ts);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  if (range === 'ALL') return `${y}-${m}`;
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function formatKeyLabel(key: string, ts: number, range: HistoryRange): string {
+  if (range === '1D') {
+    const d = new Date(ts);
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  }
+  if (range === 'ALL') {
+    return key.replace('-', '/');
+  }
+  const parts = key.split('-');
+  return `${parts[1]}/${parts[2]}`;
+}
 
 export const PortfolioChart: React.FC<PortfolioChartProps> = ({
   currency,
@@ -84,7 +106,7 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
       Promise.all(
         holdings.map(async (h) => {
           if (h.category_id === 'cash') {
-            return { holding: h, pts: [] as Array<{ time: number; label: string; close: number }> };
+            return { holding: h, pts: [] as HistoricalPoint[] };
           }
           const pts = await cloudClient.fetchAssetHistoryCloud(h.symbol, h.category_id, range);
           return { holding: h, pts };
@@ -92,49 +114,151 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
       )
         .then((histories) => {
           if (cancelled) return;
-          const longest = histories
-            .filter((x) => x.pts.length > 0)
-            .sort((a, b) => b.pts.length - a.pts.length)[0];
+          const nonEmpty = histories.filter((x) => x.pts.length > 0);
+          const costRounded = Math.round(liveCost * 100) / 100;
 
-          if (!longest) {
+          if (nonEmpty.length === 0) {
             const now = Date.now();
+            const prevTotal = holdings.reduce((sum, h) => {
+              const px = h.category_id === 'cash' ? (h.manual_price ?? 1) : (h.prevClose || h.livePrice);
+              return sum + toDisplayVal(h.quantity * px, h.quote_currency);
+            }, 0);
             setPoints([
-              { time: now - 3600_000, label: '稍早', value: liveNetWorth, cost: liveCost },
-              { time: now, label: '現在', value: liveNetWorth, cost: liveCost },
+              { time: now - 3600_000, label: '稍早', value: Math.round(prevTotal * 100) / 100, cost: costRounded },
+              { time: now, label: '現在', value: Math.round(liveNetWorth * 100) / 100, cost: costRounded },
             ]);
             setLoading(false);
             return;
           }
 
-          const lookupPriceAt = (
-            pts: Array<{ time: number; close: number }>,
-            targetTime: number,
-            fallback: number,
-          ): number => {
-            if (pts.length === 0) return fallback;
-            let chosen = pts[0].close;
-            for (let i = 0; i < pts.length; i += 1) {
-              if (pts[i].time <= targetTime) chosen = pts[i].close;
-              else break;
-            }
-            return chosen;
-          };
+          if (range === '1D') {
+            // Bucket intraday points into 15-min intervals over the union of active session points
+            const bucketSet = new Set<number>();
+            const perHoldingSeries = histories.map(({ holding, pts }) => {
+              const sorted = [...pts].sort((a, b) => a.time - b.time);
+              const byBucket = new Map<number, number>();
+              for (const p of sorted) {
+                const b = Math.floor(p.time / 900_000) * 900_000;
+                byBucket.set(b, p.close);
+                bucketSet.add(b);
+              }
+              const bucketEntries = Array.from(byBucket.entries()).sort((a, b) => a[0] - b[0]);
+              return { holding, bucketEntries };
+            });
 
-          const curve: PortfolioHistoryPoint[] = longest.pts.map((refPt) => {
-            let totalVal = 0;
-            for (const { holding, pts } of histories) {
-              const fallbackPx = holding.manual_price ?? holding.livePrice ?? holding.avg_cost;
-              const px =
-                holding.category_id === 'cash'
-                  ? (holding.manual_price ?? 1)
-                  : lookupPriceAt(pts, refPt.time, fallbackPx);
-              totalVal += toDisplayVal(holding.quantity * px, holding.quote_currency);
+            const sortedBuckets = Array.from(bucketSet).sort((a, b) => a - b);
+            const curve: PortfolioHistoryPoint[] = [];
+
+            if (sortedBuckets.length > 0) {
+              // Anchor start of 1D curve at prevClose (true 1D baseline before intraday movement)
+              const prevCloseNetWorth = holdings.reduce((sum, h) => {
+                const px =
+                  h.category_id === 'cash'
+                    ? (h.manual_price ?? 1)
+                    : h.prevClose > 0
+                      ? h.prevClose
+                      : h.livePrice;
+                return sum + toDisplayVal(h.quantity * px, h.quote_currency);
+              }, 0);
+              curve.push({
+                time: sortedBuckets[0] - 900_000,
+                label: '昨收',
+                value: Math.round(prevCloseNetWorth * 100) / 100,
+                cost: costRounded,
+              });
             }
+
+            for (const b of sortedBuckets) {
+              let totalVal = 0;
+              for (const { holding, bucketEntries } of perHoldingSeries) {
+                if (holding.category_id === 'cash') {
+                  totalVal += toDisplayVal(
+                    holding.quantity * (holding.manual_price ?? 1),
+                    holding.quote_currency,
+                  );
+                  continue;
+                }
+                let chosen =
+                  holding.prevClose > 0
+                    ? holding.prevClose
+                    : bucketEntries[0]?.[1] ?? holding.livePrice;
+                for (let i = 0; i < bucketEntries.length; i += 1) {
+                  if (bucketEntries[i][0] <= b) chosen = bucketEntries[i][1];
+                  else break;
+                }
+                totalVal += toDisplayVal(holding.quantity * chosen, holding.quote_currency);
+              }
+              curve.push({
+                time: b,
+                label: formatKeyLabel('', b, '1D'),
+                value: Math.round(totalVal * 100) / 100,
+                cost: costRounded,
+              });
+            }
+
+            if (curve.length > 0) {
+              curve[curve.length - 1] = {
+                ...curve[curve.length - 1],
+                label: '即時',
+                value: Math.round(liveNetWorth * 100) / 100,
+                cost: costRounded,
+              };
+            }
+            setPoints(curve);
+            setLoading(false);
+            return;
+          }
+
+          // Multi-day ranges (1W, 1M, 3M, 1Y, ALL): align all holdings on shared sorted date/month keys
+          const dateToTs = new Map<string, number>();
+          const perHoldingDates = histories.map(({ holding, pts }) => {
+            const sorted = [...pts].sort((a, b) => a.time - b.time);
+            const map = new Map<string, number>();
+            for (const p of sorted) {
+              const key = toDateKey(p.time, range);
+              map.set(key, p.close);
+              const existingTs = dateToTs.get(key) ?? 0;
+              if (p.time > existingTs) dateToTs.set(key, p.time);
+            }
+            const ordered = Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+            return { holding, ordered };
+          });
+
+          let allKeys = Array.from(dateToTs.keys()).sort();
+          if (range === '1W' && allKeys.length > 8) allKeys = allKeys.slice(-8);
+          else if (range === '1M' && allKeys.length > 26) allKeys = allKeys.slice(-26);
+          else if (range === '3M' && allKeys.length > 70) allKeys = allKeys.slice(-70);
+
+          const curve: PortfolioHistoryPoint[] = allKeys.map((key) => {
+            let totalVal = 0;
+            for (const { holding, ordered } of perHoldingDates) {
+              if (holding.category_id === 'cash') {
+                totalVal += toDisplayVal(
+                  holding.quantity * (holding.manual_price ?? 1),
+                  holding.quote_currency,
+                );
+                continue;
+              }
+              if (ordered.length === 0) {
+                totalVal += toDisplayVal(
+                  holding.quantity * (holding.manual_price ?? holding.livePrice ?? holding.avg_cost),
+                  holding.quote_currency,
+                );
+                continue;
+              }
+              let chosen = ordered[0][1];
+              for (let i = 0; i < ordered.length; i += 1) {
+                if (ordered[i][0] <= key) chosen = ordered[i][1];
+                else break;
+              }
+              totalVal += toDisplayVal(holding.quantity * chosen, holding.quote_currency);
+            }
+            const ts = dateToTs.get(key) || Date.now();
             return {
-              time: refPt.time,
-              label: refPt.label,
+              time: ts,
+              label: formatKeyLabel(key, ts, range),
               value: Math.round(totalVal * 100) / 100,
-              cost: Math.round(liveCost * 100) / 100,
+              cost: costRounded,
             };
           });
 
@@ -142,7 +266,7 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
             curve[curve.length - 1] = {
               ...curve[curve.length - 1],
               value: Math.round(liveNetWorth * 100) / 100,
-              cost: Math.round(liveCost * 100) / 100,
+              cost: costRounded,
             };
           }
           setPoints(curve);
@@ -174,7 +298,7 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
     };
   }, [range, currency, holdingSignature, runtimeMode, fxRate]);
 
-  const displayPoints = React.useMemo(() => {
+  const displayPoints = useMemo(() => {
     if (points.length === 0) return [];
     const copy = [...points];
     copy[copy.length - 1] = {
@@ -185,8 +309,14 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
     return copy;
   }, [points, liveNetWorth, liveCost]);
 
-  const rangeStartVal = displayPoints.length > 0 ? displayPoints[0].value : liveNetWorth;
-  const rangeEndVal = displayPoints.length > 0 ? displayPoints[displayPoints.length - 1].value : liveNetWorth;
+  const rangeStartVal =
+    range === 'ALL'
+      ? liveCost
+      : displayPoints.length > 0
+        ? displayPoints[0].value
+        : liveNetWorth;
+  const rangeEndVal =
+    displayPoints.length > 0 ? displayPoints[displayPoints.length - 1].value : liveNetWorth;
   const rangeDelta = rangeEndVal - rangeStartVal;
   const rangePct = rangeStartVal > 0 ? (rangeDelta / rangeStartVal) * 100 : 0;
   const isRangeUp = rangeDelta >= 0;
@@ -224,7 +354,7 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
             )}
           </div>
           <p className="text-[12px] text-ink-subtle mt-1">
-            實線為即時整合市值，虛線為總投入成本基準
+            實線為歷史整合市值，虛線為總投入成本基準
           </p>
         </div>
 
@@ -296,19 +426,55 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
                 }
               />
               <Tooltip
-                contentStyle={{
-                  backgroundColor: ct.tooltipBg,
-                  border: `1px solid ${ct.tooltipBorder}`,
-                  borderRadius: '10px',
-                  fontSize: '12px',
-                  color: ct.tooltipText,
-                  fontFamily: numFont,
+                content={({ active, payload, label }) => {
+                  if (!active || !payload || payload.length === 0) return null;
+                  const pt = payload[0]?.payload as PortfolioHistoryPoint | undefined;
+                  if (!pt) return null;
+                  const vsCost = pt.value - pt.cost;
+                  const vsCostPct = pt.cost > 0 ? (vsCost / pt.cost) * 100 : 0;
+                  const upCost = vsCost >= 0;
+                  return (
+                    <div
+                      style={{
+                        backgroundColor: ct.tooltipBg,
+                        border: `1px solid ${ct.tooltipBorder}`,
+                        borderRadius: '10px',
+                        fontSize: '12px',
+                        color: ct.tooltipText,
+                        fontFamily: numFont,
+                        padding: '10px 12px',
+                      }}
+                    >
+                      <div style={{ color: ct.tooltipLabel, marginBottom: 6 }}>{label}</div>
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-4">
+                          <span className="text-ink-subtle">投組市值</span>
+                          <span className="font-medium text-ink">
+                            {hideAmounts ? MASK_AMOUNT : formatMoney(pt.value, currency)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-4">
+                          <span className="text-ink-subtle">投入成本</span>
+                          <span className="text-ink-muted">
+                            {hideAmounts ? MASK_AMOUNT : formatMoney(pt.cost, currency)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-4 pt-1 border-t border-hairline">
+                          <span className="text-ink-subtle">相對成本</span>
+                          <span
+                            className="font-medium"
+                            style={{ color: upCost ? 'var(--market-up)' : 'var(--market-down)' }}
+                          >
+                            {hideAmounts
+                              ? MASK_AMOUNT
+                              : formatMoney(vsCost, currency, { showSign: true })}{' '}
+                            ({formatPercent(vsCostPct)})
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
                 }}
-                formatter={(val: number, name: string) => [
-                  hideAmounts ? MASK_AMOUNT : formatMoney(val, currency),
-                  name === 'value' ? '投組市值' : '投入成本',
-                ]}
-                labelStyle={{ color: ct.tooltipLabel, marginBottom: 4 }}
               />
               <ReferenceLine
                 y={liveCost}

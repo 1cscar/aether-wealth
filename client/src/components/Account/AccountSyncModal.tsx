@@ -27,7 +27,7 @@ interface AccountSyncModalProps {
 }
 
 const GITHUB_TOKEN_CREATE_URL =
-  'https://github.com/settings/tokens/new?scopes=gist&description=AetherWealth%20Unified%20Sync';
+  'https://github.com/settings/tokens/new?scopes=gist&description=Towa%20Unified%20Sync';
 
 export const AccountSyncModal: React.FC<AccountSyncModalProps> = ({
   open,

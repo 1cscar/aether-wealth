@@ -608,7 +608,7 @@ class BrowserLightsplitClient {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        client_name: 'AetherWealth Cloud Portfolio',
+        client_name: 'Towa Cloud Portfolio',
         redirect_uris: [redirectUri],
         grant_types: ['authorization_code', 'refresh_token'],
         response_types: ['code'],

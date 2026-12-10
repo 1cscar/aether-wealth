@@ -1,12 +1,12 @@
-# AetherWealth — 雲端跨裝置整合資產管理系統
+# Towa — 雲端跨裝置整合資產管理系統
 
 <div align="center">
 
 ### 統一雲端網頁版 · 下載即建立桌面捷徑（免安裝、免背景程式）
 
 [![立即開啟雲端網頁版](https://img.shields.io/badge/🌐_立即開啟雲端網頁版-5E6AD2?style=for-the-badge)](https://1cscar.github.io/aether-wealth/)
-[![下載 Windows 桌面捷徑](https://img.shields.io/badge/⬇%EF%B8%8F_Windows_桌面捷徑下載-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/1cscar/aether-wealth/releases/latest/download/AetherWealth-Windows.zip)
-[![下載 macOS 桌面捷徑](https://img.shields.io/badge/⬇%EF%B8%8F_macOS_桌面捷徑下載-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/1cscar/aether-wealth/releases/latest/download/AetherWealth-macOS.zip)
+[![下載 Windows 桌面捷徑](https://img.shields.io/badge/⬇%EF%B8%8F_Windows_桌面捷徑下載-0078D4?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/1cscar/aether-wealth/releases/latest/download/Towa-Windows.zip)
+[![下載 macOS 桌面捷徑](https://img.shields.io/badge/⬇%EF%B8%8F_macOS_桌面捷徑下載-000000?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/1cscar/aether-wealth/releases/latest/download/Towa-macOS.zip)
 
 </div>
 
@@ -29,6 +29,6 @@
 ## 快速開始
 
 1. **線上直接使用**：於電腦或手機瀏覽器開啟 [https://1cscar.github.io/aether-wealth/](https://1cscar.github.io/aether-wealth/)。
-2. **Windows 建立桌面捷徑**：點擊上方 **「Windows 桌面捷徑下載」** → 解壓縮 → 雙擊 `建立桌面捷徑.bat`（或直接將 `AetherWealth.url` 拖曳至桌面）。
-3. **macOS 建立桌面捷徑**：點擊上方 **「macOS 桌面捷徑下載」** → 解壓縮 → 雙擊 `建立桌面捷徑.command`（或直接將 `AetherWealth.webloc` 拖曳至桌面）。
+2. **Windows 建立桌面捷徑**：點擊上方 **「Windows 桌面捷徑下載」** → 解壓縮 → 雙擊 `建立桌面捷徑.bat`（或直接將 `Towa.url` 拖曳至桌面）。
+3. **macOS 建立桌面捷徑**：點擊上方 **「macOS 桌面捷徑下載」** → 解壓縮 → 雙擊 `建立桌面捷徑.command`（或直接將 `Towa.webloc` 拖曳至桌面）。
 4. **手機端自動登入連結**：於電腦網頁登入 GitHub 後，打開右上角帳號選單或「帳戶與設定」即可複製專屬手機登入連結，於手機開啟即自動登入並雙向同步。

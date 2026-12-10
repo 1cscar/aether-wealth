@@ -4,6 +4,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -104,6 +105,7 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                     '未實現損益',
                   ]}
                 />
+                <ReferenceLine x={0} stroke={ct.axisTick} strokeDasharray="3 3" />
                 <Bar dataKey="pnl" radius={[4, 4, 4, 4]} isAnimationActive={false}>
                   {pnlData.map((entry) => (
                     <Cell key={entry.name} fill={entry.pnl >= 0 ? upColor : downColor} />

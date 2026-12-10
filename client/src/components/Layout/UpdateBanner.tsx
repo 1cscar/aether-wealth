@@ -61,7 +61,7 @@ export const UpdateBanner: React.FC<UpdateBannerProps> = ({
         <div className="fixed inset-0 z-[70] bg-[var(--bg-scrim)] backdrop-blur-sm flex items-center justify-center p-4">
           <div className="surface-card p-6 max-w-sm w-full text-center space-y-3">
             <Loader2 className="w-8 h-8 text-accent animate-spin mx-auto" />
-            <div className="text-[15px] font-semibold text-ink">正在更新 AetherWealth</div>
+            <div className="text-[15px] font-semibold text-ink">正在更新 Towa</div>
             <div className="text-[12.5px] text-ink-subtle">
               正在清除快取並載入最新雲端網頁版本...
             </div>

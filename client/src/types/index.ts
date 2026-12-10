@@ -223,3 +223,28 @@ export interface PortfolioHistoryPoint {
   value: number;
   cost: number;
 }
+
+export interface HoldingDividendEstimate {
+  quoteKey: string;
+  symbol: string;
+  displayName: string;
+  categoryId: string;
+  currency: CurrencyCode;
+  quantity: number;
+  avgCost: number;
+  livePrice: number;
+  hasDividend: boolean;
+  status: 'confirmed' | 'estimated' | 'none';
+  frequencyLabel: '月配息' | '季配息' | '半年配' | '年配息' | '不定期';
+  payoutsPerYear: number;
+  exDateMs: number | null;
+  paymentDateMs: number | null;
+  lastExDateMs: number | null;
+  dividendPerShare: number;
+  annualDividendPerShare: number;
+  dividendYieldPercent: number;
+  estimatedNextPayoutNative: number;
+  estimatedAnnualPayoutNative: number;
+  yieldOnCostPercent: number;
+  updatedAt: number;
+}

@@ -110,7 +110,7 @@ export function useQuoteStream(runtimeMode: RuntimeMode, holdings: Holding[]) {
   }, [runtimeMode]);
 
   // Cloud Standalone mode (GitHub Pages):
-  // Direct Binance 200ms WS for Crypto + TradingView Global Scanner batch (3s) for TW/US Stocks + OpenFX!
+  // Direct Binance 200ms WS for Crypto + CNYES 200ms high-frequency streaming + 7d sparklines for TW/US Stocks + OpenFX!
   const cryptoKeySig = holdings
     .filter((h) => h.category_id === 'crypto')
     .map((h) => h.symbol.toUpperCase())
@@ -122,6 +122,8 @@ export function useQuoteStream(runtimeMode: RuntimeMode, holdings: Holding[]) {
     .map((h) => `${h.category_id}:${h.symbol.toUpperCase()}`)
     .sort()
     .join(',');
+
+  const allHoldingsSig = [cryptoKeySig, stockKeySig].filter(Boolean).join('|');
 
   useEffect(() => {
     if (runtimeMode !== 'cloud') return;
@@ -135,8 +137,10 @@ export function useQuoteStream(runtimeMode: RuntimeMode, holdings: Holding[]) {
     let cancelled = false;
     let binanceTicks = 0;
     let stockTicks = 0;
-    let pollingStocks = false;
+    let stockInFlight = false;
+    let stockLoopTimer: number | null = null;
     let lastPersistAt = 0;
+    let lastHealthUpdateAt = 0;
 
     const persistQuotes = (force = false) => {
       if (Object.keys(bufferQuotes).length === 0) return;
@@ -160,93 +164,132 @@ export function useQuoteStream(runtimeMode: RuntimeMode, holdings: Holding[]) {
     const twCount = holdings.filter((h) => h.category_id === 'tw_stock').length;
     const usCount = holdings.filter((h) => h.category_id === 'us_stock').length;
     const cryptoHoldings = holdings.filter((h) => h.category_id === 'crypto');
+    const stockHoldings = holdings.filter(
+      (h) => h.category_id === 'tw_stock' || h.category_id === 'us_stock',
+    );
 
-    const updateHealth = (wsStatus: 'connected' | 'polling' | 'offline', stockTs: number | null) => {
+    const updateHealth = (
+      wsStatus: 'connected' | 'polling' | 'offline',
+      stockTs: number | null,
+      force = false,
+      stockErr: string | null = null,
+    ) => {
       if (cancelled) return;
+      const now = Date.now();
+      if (!force && now - lastHealthUpdateAt < 1_000) return;
+      lastHealthUpdateAt = now;
       setProviderHealth([
         {
           provider: 'binance',
-          label: 'Binance WebSocket (直連)',
+          label: 'Binance WebSocket (直連 0.2s)',
           status: cryptoHoldings.length === 0 ? 'polling' : wsStatus,
           mode: 'Cloud Direct WS 200ms',
-          lastUpdateAt: cryptoHoldings.length > 0 ? Date.now() : null,
+          lastUpdateAt: cryptoHoldings.length > 0 ? now : null,
           lastError: null,
           subscribedCount: cryptoHoldings.length,
           ticksPerMinute: binanceTicks,
         },
         {
           provider: 'twse',
-          label: '台股 TradingView 即時批次 (3s)',
-          status: twCount > 0 && stockTs ? 'connected' : 'polling',
-          mode: '瀏覽器直連 TradingView Scanner (3s)',
+          label: '台股 CNYES 即時行情 (0.2s)',
+          status: twCount > 0 ? (stockTs ? 'connected' : 'polling') : 'polling',
+          mode: 'Cloud Direct 200ms 高頻串流',
           lastUpdateAt: stockTs,
-          lastError: null,
+          lastError: stockErr,
           subscribedCount: twCount,
           ticksPerMinute: stockTicks,
         },
         {
           provider: 'yahoo',
-          label: '美股 TradingView 即時批次 (3s)',
-          status: usCount > 0 && stockTs ? 'connected' : 'polling',
-          mode: '瀏覽器直連 TradingView Scanner (3s)',
+          label: '美股 CNYES 即時行情 (0.2s)',
+          status: usCount > 0 ? (stockTs ? 'connected' : 'polling') : 'polling',
+          mode: 'Cloud Direct 200ms 高頻串流',
           lastUpdateAt: stockTs,
-          lastError: null,
+          lastError: stockErr,
           subscribedCount: usCount,
           ticksPerMinute: stockTicks,
         },
       ]);
     };
 
-    const stockHoldings = holdings.filter(
-      (h) => h.category_id === 'tw_stock' || h.category_id === 'us_stock',
-    );
+    const refreshSparklines = async () => {
+      if (holdings.length === 0) return;
+      const next = await cloudClient.fetchBatchSparklinesCloud(holdings);
+      if (!cancelled && Object.keys(next).length > 0) {
+        setSparklines((prev) => ({ ...prev, ...next }));
+      }
+    };
+    refreshSparklines();
+    const sparkTimer = window.setInterval(refreshSparklines, 300_000);
 
-    const pollStocks = async () => {
+    const runStockTick = async (): Promise<boolean> => {
       if (stockHoldings.length === 0) {
         if (cryptoHoldings.length === 0) setWsConnected(true);
-        updateHealth('polling', null);
-        return;
+        updateHealth('polling', null, true);
+        return false;
       }
-      if (pollingStocks) return;
-      pollingStocks = true;
+      if (stockInFlight) return false;
+      stockInFlight = true;
+      let hadError = false;
       try {
         const result = await cloudClient.fetchBatchStockQuotesCloud(stockHoldings);
-        if (cancelled) return;
+        if (cancelled) return false;
         const entries = Object.entries(result.quotes);
         if (entries.length > 0) {
           for (const [key, quote] of entries) {
             bufferQuotes[key] = quote;
           }
           stockTicks += entries.length;
-          if (Object.keys(result.sparklines).length > 0) {
-            setSparklines((prev) => {
-              const merged = { ...prev };
-              for (const [k, pts] of Object.entries(result.sparklines)) {
-                if (!merged[k] || merged[k].length <= 2 || pts.length > 2) {
-                  merged[k] = pts;
-                }
-              }
-              return merged;
-            });
-          }
           applyQuotesBatch({ ...bufferQuotes });
-          persistQuotes(true);
-          if (cryptoHoldings.length === 0) setWsConnected(true);
+          persistQuotes(false);
+          setWsConnected(true);
           updateHealth(cryptoHoldings.length > 0 ? 'connected' : 'polling', Date.now());
         } else {
-          updateHealth(cryptoHoldings.length > 0 ? 'connected' : 'polling', null);
+          hadError = true;
+          updateHealth(
+            cryptoHoldings.length > 0 ? 'connected' : 'polling',
+            null,
+            false,
+            '暫無即時股價回應',
+          );
         }
+      } catch {
+        hadError = true;
       } finally {
-        pollingStocks = false;
+        stockInFlight = false;
       }
+      return hadError;
     };
 
-    pollStocks();
-    const stockTimer = window.setInterval(pollStocks, 3_000);
+    const scheduleStockLoop = async () => {
+      if (cancelled || stockHoldings.length === 0) return;
+      const t0 = performance.now();
+      const hadError = await runStockTick();
+      if (cancelled) return;
+      const elapsed = performance.now() - t0;
+      const delay = document.hidden
+        ? 1_500
+        : hadError
+          ? 1_000
+          : Math.max(20, 200 - elapsed);
+      stockLoopTimer = window.setTimeout(scheduleStockLoop, delay);
+    };
+
+    if (stockHoldings.length > 0) {
+      scheduleStockLoop();
+    } else {
+      updateHealth('polling', null, true);
+    }
 
     const handleResumeSync = () => {
       if (document.hidden) return;
-      pollStocks();
+      if (stockHoldings.length > 0) {
+        if (stockLoopTimer) {
+          window.clearTimeout(stockLoopTimer);
+          stockLoopTimer = null;
+        }
+        scheduleStockLoop();
+      }
       refreshFx();
     };
     const handleBeforeUnload = () => {
@@ -333,7 +376,8 @@ export function useQuoteStream(runtimeMode: RuntimeMode, holdings: Holding[]) {
 
     return () => {
       cancelled = true;
-      window.clearInterval(stockTimer);
+      if (stockLoopTimer) window.clearTimeout(stockLoopTimer);
+      window.clearInterval(sparkTimer);
       window.removeEventListener('focus', handleResumeSync);
       document.removeEventListener('visibilitychange', handleResumeSync);
       window.removeEventListener('beforeunload', handleBeforeUnload);
@@ -341,7 +385,7 @@ export function useQuoteStream(runtimeMode: RuntimeMode, holdings: Holding[]) {
       persistQuotes(true);
       ws?.close();
     };
-  }, [runtimeMode, cryptoKeySig, stockKeySig]);
+  }, [runtimeMode, allHoldingsSig]);
 
   return {
     quotes,

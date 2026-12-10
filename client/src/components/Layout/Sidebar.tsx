@@ -1,7 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
 import {
-  Activity,
   BarChart3,
   ChevronLeft,
   LayoutDashboard,
@@ -61,16 +60,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
       {/* Brand */}
       <div className="h-16 px-4 flex items-center justify-between border-b border-hairline">
         <div className="flex items-center gap-3 min-w-0">
-          <div className="w-8 h-8 rounded-xl bg-accent flex items-center justify-center shrink-0 shadow-[0_0_20px_rgba(94,106,210,0.3)]">
-            <Activity className="w-4 h-4 text-white" />
-          </div>
+          <img
+            src="./icon.svg"
+            alt="Towa"
+            className="w-8 h-8 rounded-xl shrink-0 shadow-[0_0_20px_rgba(94,106,210,0.28)]"
+          />
           {!collapsed && (
             <div className="min-w-0">
               <div className="text-[15px] font-semibold tracking-[-0.02em] text-ink truncate">
-                AetherWealth
+                Towa
               </div>
               <div className="text-[10.5px] text-ink-subtle tracking-wide truncate">
-                CLOUD PORTFOLIO
+                PORTFOLIO OS
               </div>
             </div>
           )}
