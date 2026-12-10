@@ -8,7 +8,7 @@ MAC_STAGE="$OUT_DIR/Towa-macOS"
 WIN_STAGE="$OUT_DIR/Towa-Windows"
 ICON_SRC="$PROJECT_ROOT/client/public/icon-512.png"
 CLOUD_URL="https://1cscar.github.io/aether-wealth/"
-VERSION="1.5.1"
+VERSION="1.5.2"
 
 if [[ ! -f "$ICON_SRC" ]]; then
   echo "Missing icon source: $ICON_SRC" >&2

@@ -162,6 +162,12 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   width={72}
                 />
                 <Tooltip
+                  cursor={{
+                    fill:
+                      theme === 'light'
+                        ? 'rgba(15, 23, 42, 0.05)'
+                        : 'rgba(255, 255, 255, 0.06)',
+                  }}
                   contentStyle={{
                     backgroundColor: ct.tooltipBg,
                     border: `1px solid ${ct.tooltipBorder}`,
@@ -169,6 +175,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                     fontSize: '12px',
                     color: ct.tooltipText,
                   }}
+                  itemStyle={{ color: ct.tooltipText }}
+                  labelStyle={{ color: ct.tooltipText, fontWeight: 600, marginBottom: 4 }}
                   formatter={(v: number) => [
                     hideAmounts ? MASK_AMOUNT : formatMoney(v, currency, { showSign: true }),
                     '未實現損益',
@@ -212,6 +220,12 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                   width={68}
                 />
                 <Tooltip
+                  cursor={{
+                    fill:
+                      theme === 'light'
+                        ? 'rgba(15, 23, 42, 0.05)'
+                        : 'rgba(255, 255, 255, 0.06)',
+                  }}
                   contentStyle={{
                     backgroundColor: ct.tooltipBg,
                     border: `1px solid ${ct.tooltipBorder}`,
@@ -219,6 +233,8 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
                     fontSize: '12px',
                     color: ct.tooltipText,
                   }}
+                  itemStyle={{ color: ct.tooltipText }}
+                  labelStyle={{ color: ct.tooltipText, fontWeight: 600, marginBottom: 4 }}
                   formatter={(v: number, name: string) => [
                     hideAmounts ? MASK_AMOUNT : formatMoney(v, currency),
                     name === 'cost' ? '投入成本' : '即時現值',

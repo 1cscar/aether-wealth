@@ -571,22 +571,30 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
                         padding: '10px 12px',
                       }}
                     >
-                      <div style={{ color: ct.tooltipLabel, marginBottom: 6 }}>{label}</div>
+                      <div
+                        style={{
+                          color: ct.tooltipLabel,
+                          fontWeight: 600,
+                          marginBottom: 6,
+                        }}
+                      >
+                        {label}
+                      </div>
                       <div className="space-y-1">
                         <div className="flex items-center justify-between gap-4">
-                          <span className="text-ink-subtle">投組市值</span>
+                          <span className="text-ink-muted">投組市值</span>
                           <span className="font-medium text-ink">
                             {hideAmounts ? MASK_AMOUNT : formatMoney(pt.value, currency)}
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-4">
-                          <span className="text-ink-subtle">當日投入成本</span>
-                          <span className="text-ink-muted">
+                          <span className="text-ink-muted">當日投入成本</span>
+                          <span className="text-ink">
                             {hideAmounts ? MASK_AMOUNT : formatMoney(pt.cost, currency)}
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-4 pt-1 border-t border-hairline">
-                          <span className="text-ink-subtle">未實現損益</span>
+                          <span className="text-ink-muted">未實現損益</span>
                           <span
                             className="font-medium"
                             style={{ color: upCost ? 'var(--market-up)' : 'var(--market-down)' }}

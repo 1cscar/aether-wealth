@@ -233,3 +233,22 @@ body {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Recharts tooltip safeguard: prevent Bar/Pie Cell series color from turning tooltip text dark on dark cards */
+[data-theme="black"] .recharts-default-tooltip,
+[data-theme="black"] .recharts-default-tooltip .recharts-tooltip-label,
+[data-theme="black"] .recharts-default-tooltip .recharts-tooltip-item,
+[data-theme="black"] .recharts-default-tooltip .recharts-tooltip-item-name,
+[data-theme="black"] .recharts-default-tooltip .recharts-tooltip-item-value,
+[data-theme="black"] .recharts-default-tooltip .recharts-tooltip-item-separator {
+  color: #ffffff !important;
+}
+
+[data-theme="light"] .recharts-default-tooltip,
+[data-theme="light"] .recharts-default-tooltip .recharts-tooltip-label,
+[data-theme="light"] .recharts-default-tooltip .recharts-tooltip-item,
+[data-theme="light"] .recharts-default-tooltip .recharts-tooltip-item-name,
+[data-theme="light"] .recharts-default-tooltip .recharts-tooltip-item-value,
+[data-theme="light"] .recharts-default-tooltip .recharts-tooltip-item-separator {
+  color: #111318 !important;
+}

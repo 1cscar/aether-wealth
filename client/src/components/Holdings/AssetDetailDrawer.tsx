@@ -308,6 +308,8 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                           fontSize: '12px',
                           color: ct.tooltipText,
                         }}
+                        itemStyle={{ color: ct.tooltipText }}
+                        labelStyle={{ color: ct.tooltipText, fontWeight: 600, marginBottom: 4 }}
                         formatter={(v: number) => [
                           formatUnitPrice(v, holding.quote_currency),
                           '價格',

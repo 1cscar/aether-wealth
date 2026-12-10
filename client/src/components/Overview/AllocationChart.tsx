@@ -71,6 +71,8 @@ export const AllocationChart: React.FC<AllocationChartProps> = ({
                     fontSize: '12px',
                     color: ct.tooltipText,
                   }}
+                  itemStyle={{ color: ct.tooltipText }}
+                  labelStyle={{ color: ct.tooltipText, fontWeight: 600 }}
                   formatter={(v: number) => [
                     hideAmounts ? MASK_AMOUNT : formatMoney(v, currency),
                     '現值',
