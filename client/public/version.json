@@ -1,5 +1,6 @@
 {
-  "version": "1.5.2",
-  "releaseUrl": "https://github.com/1cscar/aether-wealth/releases/tag/v1.5.2",
-  "publishedAt": "2026-12-10T13:45:00+08:00"
+  "version": "1.5.3",
+  "releaseUrl": "https://github.com/1cscar/aether-wealth/releases/tag/v1.5.3",
+  "publishedAt": "2026-12-10T16:15:00+08:00",
+  "notes": "修復閒置或背景切換後報價與金額停止跳動的問題，新增自動重連看門狗、即時匯率更新與全站環環相扣同步連動。"
 }

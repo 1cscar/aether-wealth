@@ -146,6 +146,8 @@ export const TransactionsView: React.FC<TransactionsViewProps> = ({
         quantity: qty,
         avgCost: h.avg_cost,
         livePrice: livePx,
+        dividendYieldPercent:
+          livePx > 0 && annualDps > 0 ? (annualDps / livePx) * 100 : d.dividendYieldPercent,
         estimatedNextPayoutNative: qty * d.dividendPerShare,
         estimatedAnnualPayoutNative: qty * annualDps,
         yieldOnCostPercent: h.avg_cost > 0 ? (annualDps / h.avg_cost) * 100 : 0,

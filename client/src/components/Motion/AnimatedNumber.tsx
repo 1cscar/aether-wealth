@@ -9,26 +9,40 @@ interface AnimatedNumberProps {
 
 /**
  * Smooth interruptible spring number counter that updates DOM text directly
- * on animation frames for 60fps performance without React re-renders.
+ * on animation frames for 60fps performance without React re-renders,
+ * and snaps cleanly when resuming from background/idle throttling.
  */
 export const AnimatedNumber: React.FC<AnimatedNumberProps> = ({
   value,
   format,
   className = '',
 }) => {
+  const safeValue = Number.isFinite(value) ? value : 0;
   const spanRef = useRef<HTMLSpanElement | null>(null);
   const formatRef = useRef(format);
   formatRef.current = format;
+  const latestValueRef = useRef<number>(safeValue);
+  latestValueRef.current = safeValue;
 
-  const motionVal = useMotionValue(Number.isFinite(value) ? value : 0);
+  const motionVal = useMotionValue(safeValue);
   const spring = useSpring(motionVal, {
-    stiffness: 180,
-    damping: 26,
-    mass: 0.8,
+    stiffness: 220,
+    damping: 28,
+    mass: 0.7,
+    restDelta: 0.0005,
+    restSpeed: 0.0005,
   });
 
   useEffect(() => {
     const safe = Number.isFinite(value) ? value : 0;
+    latestValueRef.current = safe;
+    if (typeof document !== 'undefined' && document.hidden) {
+      motionVal.jump(safe);
+      if (spanRef.current) {
+        spanRef.current.textContent = formatRef.current(safe);
+      }
+      return;
+    }
     motionVal.set(safe);
     if (spanRef.current) {
       spanRef.current.textContent = formatRef.current(spring.get());
@@ -44,19 +58,35 @@ export const AnimatedNumber: React.FC<AnimatedNumberProps> = ({
         spanRef.current.textContent = formatRef.current(latest);
       }
     });
-    return () => unsub();
-  }, [spring]);
 
-  // Also refresh formatted text immediately when formatter (e.g. currency) changes
+    const handleWakeAlign = () => {
+      if (document.hidden) return;
+      const target = latestValueRef.current;
+      motionVal.jump(target);
+      if (spanRef.current) {
+        spanRef.current.textContent = formatRef.current(target);
+      }
+    };
+    window.addEventListener('focus', handleWakeAlign);
+    document.addEventListener('visibilitychange', handleWakeAlign);
+
+    return () => {
+      unsub();
+      window.removeEventListener('focus', handleWakeAlign);
+      document.removeEventListener('visibilitychange', handleWakeAlign);
+    };
+  }, [spring, motionVal]);
+
+  // Also refresh formatted text immediately when formatter (e.g. currency / hideAmounts) changes
   useEffect(() => {
     if (spanRef.current) {
-      spanRef.current.textContent = format(spring.get());
+      spanRef.current.textContent = format(latestValueRef.current);
     }
-  }, [format, spring]);
+  }, [format]);
 
   return (
     <span ref={spanRef} className={className}>
-      {format(Number.isFinite(value) ? value : 0)}
+      {format(safeValue)}
     </span>
   );
 };

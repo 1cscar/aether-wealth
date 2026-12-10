@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Area,
   AreaChart,
@@ -122,6 +122,20 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
     };
   }, [holding?.id, holding?.symbol, holding?.category_id, holding?.market, range, runtimeMode]);
 
+  const livePriceVal = holding?.livePrice ?? 0;
+  const chartPoints = useMemo(() => {
+    if (points.length === 0) return [];
+    if (!(livePriceVal > 0)) return points;
+    const copy = points.slice(0, -1);
+    const last = points[points.length - 1];
+    copy.push({
+      ...last,
+      close: livePriceVal,
+      label: range === '1D' ? '即時' : last.label,
+    });
+    return copy;
+  }, [points, livePriceVal, range]);
+
   if (!holding) return null;
 
   const isPnlUp = holding.unrealizedPnlDisplay >= 0;
@@ -137,8 +151,8 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
   );
 
   const allYValues = hideAmounts
-    ? [...points.map((p) => p.close), holding.livePrice]
-    : [...points.map((p) => p.close), holding.avg_cost, holding.livePrice];
+    ? [...chartPoints.map((p) => p.close), holding.livePrice]
+    : [...chartPoints.map((p) => p.close), holding.avg_cost, holding.livePrice];
   const minY = Math.min(...allYValues) * 0.98;
   const maxY = Math.max(...allYValues) * 1.02;
 
@@ -272,13 +286,13 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                   <div className="h-full flex items-center justify-center text-[12px] text-ink-subtle">
                     載入走勢圖中...
                   </div>
-                ) : points.length === 0 ? (
+                ) : chartPoints.length === 0 ? (
                   <div className="h-full flex items-center justify-center text-[12px] text-ink-subtle">
                     暫無歷史價格數據
                   </div>
                 ) : (
                   <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={points} margin={{ top: 10, right: 8, left: 0, bottom: 0 }}>
+                    <AreaChart data={chartPoints} margin={{ top: 10, right: 8, left: 0, bottom: 0 }}>
                       <defs>
                         <linearGradient id="assetDetailGrad" x1="0" y1="0" x2="0" y2="1">
                           <stop offset="0%" stopColor={ct.accent} stopOpacity={0.32} />

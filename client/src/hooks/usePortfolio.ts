@@ -219,6 +219,12 @@ export function usePortfolio(
       const unrealizedPnlPercent =
         costBasisDisplay > 0 ? (unrealizedPnlDisplay / costBasisDisplay) * 100 : 0;
 
+      const baseSpark = sparklines[key] || [];
+      const liveSpark =
+        baseSpark.length >= 2 && Number.isFinite(livePrice) && livePrice > 0
+          ? [...baseSpark.slice(0, -1), livePrice]
+          : baseSpark;
+
       return {
         ...h,
         quoteKey: key,
@@ -238,7 +244,7 @@ export function usePortfolio(
         provider: q?.provider || cat?.quote_provider || 'manual',
         quoteUpdatedAt: q?.updatedAt ?? null,
         isLiveStream: q?.isLiveStream ?? false,
-        sparkline: sparklines[key] || [],
+        sparkline: liveSpark,
       };
     });
 

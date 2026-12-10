@@ -38,6 +38,7 @@ interface TickerCardItemProps {
   currency: CurrencyCode;
   displayPrice: number;
   flashClass: string;
+  tickSeq: number;
   expanded: boolean;
   onToggleExpand: () => void;
   onSelectHolding: (holding: EnrichedHolding) => void;
@@ -48,6 +49,7 @@ const TickerCardItem: React.FC<TickerCardItemProps> = ({
   currency,
   displayPrice,
   flashClass,
+  tickSeq,
   expanded,
   onToggleExpand,
   onSelectHolding,
@@ -118,7 +120,10 @@ const TickerCardItem: React.FC<TickerCardItemProps> = ({
         </button>
       </div>
 
-      <div className="mt-2 h-5 flex items-center">
+      <div
+        key={tickSeq}
+        className={`mt-2 h-5 flex items-center rounded px-1 -mx-1 ${flashClass}`}
+      >
         <span className="text-[13px] font-mono-num font-medium text-ink whitespace-nowrap truncate block w-full tabular-nums">
           {formatUnitPrice(displayPrice, currency)}
         </span>
@@ -279,6 +284,7 @@ export const LiveTickerStrip: React.FC<LiveTickerStripProps> = ({
               currency={currency}
               displayPrice={displayPrice}
               flashClass={flashClass}
+              tickSeq={tick?.seq ?? 0}
               expanded={expandedKey === h.quoteKey}
               onToggleExpand={() =>
                 setExpandedKey((prev) => (prev === h.quoteKey ? null : h.quoteKey))

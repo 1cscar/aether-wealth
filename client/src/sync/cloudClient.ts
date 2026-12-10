@@ -237,30 +237,60 @@ interface TvScannerQuoteRow {
 const US_EXCHANGES = ['NASDAQ', 'NYSE', 'AMEX', 'ARCA', 'CBOE'] as const;
 const TW_EXCHANGES = ['TWSE', 'TPEX'] as const;
 
+async function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init: RequestInit = {},
+  timeoutMs = 4500,
+): Promise<Response> {
+  const controller = new AbortController();
+  const extSignal = init.signal;
+  if (extSignal) {
+    if (extSignal.aborted) {
+      controller.abort();
+    } else {
+      extSignal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
+  }
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, {
+      ...init,
+      cache: init.cache ?? 'no-store',
+      signal: controller.signal,
+    });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 async function fetchTradingViewScannerBatch(
   tvTickers: string[],
 ): Promise<TvScannerQuoteRow[]> {
   if (tvTickers.length === 0) return [];
   try {
-    const res = await fetch('https://scanner.tradingview.com/global/scan', {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain' },
-      body: JSON.stringify({
-        symbols: { tickers: tvTickers },
-        columns: [
-          'close',
-          'change',
-          'change_abs',
-          'open',
-          'high',
-          'low',
-          'volume',
-          'currency',
-          'description',
-          'logoid',
-        ],
-      }),
-    });
+    const res = await fetchWithTimeout(
+      'https://scanner.tradingview.com/global/scan',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain' },
+        body: JSON.stringify({
+          symbols: { tickers: tvTickers },
+          columns: [
+            'close',
+            'change',
+            'change_abs',
+            'open',
+            'high',
+            'low',
+            'volume',
+            'currency',
+            'description',
+            'logoid',
+          ],
+        }),
+      },
+      4500,
+    );
     if (!res.ok) return [];
     const json = (await res.json()) as {
       data?: Array<{ s?: string; d?: unknown[] }>;
@@ -353,8 +383,10 @@ async function fetchCnyesBatchQuotes(
     items.map((it) => [toCnyesSymbol(it.category_id, it.symbol), it]),
   );
   try {
-    const res = await fetch(
+    const res = await fetchWithTimeout(
       `https://ws.api.cnyes.com/ws/api/v1/quote/quotes/${cnyesList.map(encodeURIComponent).join(',')}`,
+      {},
+      4500,
     );
     if (!res.ok) return {};
     const json = (await res.json()) as { data?: Array<Record<string, unknown>> };
@@ -1450,6 +1482,136 @@ export const cloudClient = {
     return { quotes, sparklines };
   },
 
+  async fetchBatchCryptoQuotesCloud(
+    holdings: Array<{ symbol: string; category_id: string; display_name: string }>,
+  ): Promise<Record<string, LiveQuote>> {
+    const quotes: Record<string, LiveQuote> = {};
+    const dedup = new Map<string, { symbol: string; display_name: string }>();
+
+    for (const h of holdings) {
+      if (h.category_id !== 'crypto') continue;
+      const sym = h.symbol.trim().toUpperCase();
+      if (!sym || dedup.has(sym)) continue;
+      dedup.set(sym, { symbol: sym, display_name: h.display_name });
+    }
+
+    if (dedup.size === 0) return quotes;
+
+    const toBinanceQuote = (
+      row: {
+        symbol?: string;
+        lastPrice?: string;
+        openPrice?: string;
+        prevClosePrice?: string;
+        priceChange?: string;
+        priceChangePercent?: string;
+        highPrice?: string;
+        lowPrice?: string;
+        volume?: string;
+      },
+      meta: { symbol: string; display_name: string },
+    ): LiveQuote | null => {
+      const price = Number(row.lastPrice);
+      if (!Number.isFinite(price) || price <= 0) return null;
+      const open = Number(row.openPrice);
+      const prevRaw = Number(row.prevClosePrice);
+      const prevClose =
+        Number.isFinite(open) && open > 0
+          ? open
+          : Number.isFinite(prevRaw) && prevRaw > 0
+            ? prevRaw
+            : price;
+      const change = Number.isFinite(Number(row.priceChange))
+        ? Number(row.priceChange)
+        : price - prevClose;
+      const changePercent = Number.isFinite(Number(row.priceChangePercent))
+        ? Number(row.priceChangePercent)
+        : prevClose > 0
+          ? (change / prevClose) * 100
+          : 0;
+      const key = makeQuoteKey('crypto', meta.symbol);
+      return {
+        key,
+        symbol: meta.symbol,
+        categoryId: 'crypto',
+        name: meta.display_name || meta.symbol,
+        price,
+        prevClose,
+        change,
+        changePercent,
+        dayHigh: Number(row.highPrice) > 0 ? Number(row.highPrice) : undefined,
+        dayLow: Number(row.lowPrice) > 0 ? Number(row.lowPrice) : undefined,
+        volume: Number(row.volume) > 0 ? Number(row.volume) : undefined,
+        currency: 'USDT',
+        provider: 'binance',
+        updatedAt: Date.now(),
+        isLiveStream: true,
+      };
+    };
+
+    const symbols = Array.from(dedup.keys());
+    try {
+      const url = `https://api.binance.com/api/v3/ticker/24hr?symbols=${encodeURIComponent(JSON.stringify(symbols))}`;
+      const res = await fetchWithTimeout(url, {}, 4500);
+      if (res.ok) {
+        const list = (await res.json()) as Array<{
+          symbol?: string;
+          lastPrice?: string;
+          openPrice?: string;
+          prevClosePrice?: string;
+          priceChange?: string;
+          priceChangePercent?: string;
+          highPrice?: string;
+          lowPrice?: string;
+          volume?: string;
+        }>;
+        for (const row of list) {
+          const sym = (row.symbol || '').toUpperCase();
+          const meta = dedup.get(sym);
+          if (!meta) continue;
+          const q = toBinanceQuote(row, meta);
+          if (q) quotes[q.key] = q;
+        }
+        if (Object.keys(quotes).length > 0) return quotes;
+      }
+    } catch {
+      // fall through to per-symbol fallback
+    }
+
+    // Per-symbol fallback in case one invalid symbol rejected the batch request
+    await Promise.all(
+      symbols.map(async (sym) => {
+        const meta = dedup.get(sym);
+        if (!meta) return;
+        try {
+          const res = await fetchWithTimeout(
+            `https://api.binance.com/api/v3/ticker/24hr?symbol=${encodeURIComponent(sym)}`,
+            {},
+            4500,
+          );
+          if (!res.ok) return;
+          const row = (await res.json()) as {
+            symbol?: string;
+            lastPrice?: string;
+            openPrice?: string;
+            prevClosePrice?: string;
+            priceChange?: string;
+            priceChangePercent?: string;
+            highPrice?: string;
+            lowPrice?: string;
+            volume?: string;
+          };
+          const q = toBinanceQuote(row, meta);
+          if (q) quotes[q.key] = q;
+        } catch {
+          // ignore
+        }
+      }),
+    );
+
+    return quotes;
+  },
+
   async fetchBatchSparklinesCloud(
     holdings: Array<{ symbol: string; category_id: string }>,
   ): Promise<Record<string, number[]>> {
@@ -1803,10 +1965,20 @@ export const cloudClient = {
 
   async fetchPublicFxRate(): Promise<number | null> {
     try {
-      const res = await fetch('https://open.er-api.com/v6/latest/USD');
+      const tvRows = await fetchTradingViewScannerBatch(['FX_IDC:USDTWD']);
+      const liveFx = tvRows[0]?.close;
+      if (typeof liveFx === 'number' && Number.isFinite(liveFx) && liveFx > 15 && liveFx < 60) {
+        return liveFx;
+      }
+    } catch {
+      // fall back to Open Exchange Rates API
+    }
+
+    try {
+      const res = await fetchWithTimeout('https://open.er-api.com/v6/latest/USD', {}, 4500);
       if (!res.ok) return null;
       const d = (await res.json()) as { rates?: { TWD?: number } };
-      return d.rates?.TWD && d.rates.TWD > 15 ? d.rates.TWD : null;
+      return d.rates?.TWD && d.rates.TWD > 15 && d.rates.TWD < 60 ? d.rates.TWD : null;
     } catch {
       return null;
     }
