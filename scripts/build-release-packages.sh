@@ -34,7 +34,7 @@ EOF
 chmod +x "$MAC_STAGE/建立桌面捷徑.command"
 
 cat > "$MAC_STAGE/使用說明.txt" << EOF
-AetherWealth 雲端網頁版 · macOS 桌面捷徑包 (v1.3.0)
+AetherWealth 雲端網頁版 · macOS 桌面捷徑包 (v1.3.1)
 
 使用方式：
 1. 雙擊「建立桌面捷徑.command」（若系統提示未識別開發者，請右鍵 → 打開），
@@ -63,7 +63,7 @@ start "" "${CLOUD_URL}"
 EOF
 
 cat > "$WIN_STAGE/使用說明.txt" << EOF
-AetherWealth 雲端網頁版 · Windows 桌面捷徑包 (v1.3.0)
+AetherWealth 雲端網頁版 · Windows 桌面捷徑包 (v1.3.1)
 
 使用方式：
 1. 解壓縮後雙擊「建立桌面捷徑.bat」，即會在您的 Windows 桌面建立「AetherWealth」捷徑並開啟系統網頁。

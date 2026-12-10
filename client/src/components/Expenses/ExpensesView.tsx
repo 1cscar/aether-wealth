@@ -5,14 +5,18 @@ import {
   ArrowUpRight,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   ExternalLink,
+  Eye,
   KeyRound,
   LogOut,
   Plus,
   RefreshCw,
+  Repeat,
   Trash2,
 } from 'lucide-react';
-import { lightsplitClient } from '../../sync/lightsplitClient';
+import { lightsplitClient, LightsplitDebugInfo } from '../../sync/lightsplitClient';
 import {
   CurrencyCode,
   LightsplitExpense,
@@ -22,6 +26,7 @@ import {
   TxType,
 } from '../../types';
 import { formatMoney } from '../../utils/format';
+import { AnimatedNumber } from '../Motion/AnimatedNumber';
 import {
   MagneticButton,
   MotionButton,
@@ -34,6 +39,7 @@ interface ExpensesViewProps {
   displayCurrency: CurrencyCode;
   fxRate: number;
   lightsplitNotice?: { type: 'success' | 'error'; text: string } | null;
+  lightsplitRefreshKey?: number;
   onAddTransaction: (payload: {
     tx_type: TxType;
     total_amount: number;
@@ -53,12 +59,13 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   displayCurrency,
   fxRate,
   lightsplitNotice,
+  lightsplitRefreshKey = 0,
   onAddTransaction,
   onDeleteTransaction,
 }) => {
   const [sourceMode, setSourceMode] = useState<'lightsplit' | 'local'>('lightsplit');
 
-  // Lightsplit State
+  // Lightsplit Read-Only State
   const [lsStatus, setLsStatus] = useState<LightsplitStatus>({
     connected: false,
     userLabel: '',
@@ -69,20 +76,15 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   const [ledgers, setLedgers] = useState<LightsplitLedger[]>([]);
   const [lsExpenses, setLsExpenses] = useState<LightsplitExpense[]>([]);
   const [lsRawSummary, setLsRawSummary] = useState('');
+  const [lsDebug, setLsDebug] = useState<LightsplitDebugInfo | null>(null);
+  const [showDebug, setShowDebug] = useState(false);
   const [lsLoading, setLsLoading] = useState(false);
   const [lsError, setLsError] = useState<string | null>(null);
   const [showManualToken, setShowManualToken] = useState(false);
   const [manualToken, setManualToken] = useState('');
+  const [lsFilter, setLsFilter] = useState<'all' | 'expense' | 'income' | 'settlement'>('all');
 
-  // Lightsplit New Expense Form
-  const [lsTitle, setLsTitle] = useState('');
-  const [lsAmount, setLsAmount] = useState('');
-  const [lsCurrency, setLsCurrency] = useState<CurrencyCode>('TWD');
-  const [lsCategory, setLsCategory] = useState(EXPENSE_CATS[0]);
-  const [lsDate, setLsDate] = useState(new Date().toISOString().slice(0, 10));
-  const [lsSubmitting, setLsSubmitting] = useState(false);
-
-  // Local SQLite Expense Form
+  // Local Cashflow Form
   const [txType, setTxType] = useState<'expense' | 'income'>('expense');
   const [amount, setAmount] = useState('');
   const [currency, setCurrency] = useState<CurrencyCode>('TWD');
@@ -91,16 +93,18 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [saving, setSaving] = useState(false);
 
-  const loadLedgerExpenses = useCallback(async (ledgerId: string) => {
+  const loadLedgerExpenses = useCallback(async (ledgerId: string, ledgerCurrency = 'TWD') => {
     if (!ledgerId) return;
     setLsLoading(true);
     setLsError(null);
     try {
-      const data = await lightsplitClient.getLedgerExpenses(ledgerId);
+      const data = await lightsplitClient.getLedgerExpenses(ledgerId, ledgerCurrency);
       setLsExpenses(data.expenses || []);
       setLsRawSummary(data.rawSummary || '');
+      setLsDebug(lightsplitClient.getDebugInfo());
     } catch (err) {
-      setLsError(err instanceof Error ? err.message : '讀取帳本失敗');
+      setLsError(err instanceof Error ? err.message : '讀取帳本明細失敗');
+      setLsDebug(lightsplitClient.getDebugInfo());
     } finally {
       setLsLoading(false);
     }
@@ -116,30 +120,36 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
       if (!statusData.connected) {
         setLedgers([]);
         setLsExpenses([]);
+        setLsRawSummary('');
         return;
       }
 
       const ledgersData = await lightsplitClient.listLedgers();
       const list = ledgersData.ledgers || [];
       setLedgers(list);
+      setLsDebug(lightsplitClient.getDebugInfo());
 
-      let activeId = statusData.selectedLedger?.id;
-      if (!activeId && list.length > 0) {
-        activeId = list[0].id;
-        lightsplitClient.selectLedger(list[0].id, list[0].name);
-        setLsStatus((prev) => ({
-          ...prev,
-          selectedLedger: { id: list[0].id, name: list[0].name },
-        }));
-      }
+      const matched = statusData.selectedLedger?.id
+        ? list.find((l) => l.id === statusData.selectedLedger.id)
+        : undefined;
+      const targetLedger = matched || list[0];
 
-      if (activeId) {
-        await loadLedgerExpenses(activeId);
-      } else if (ledgersData.rawText) {
-        setLsRawSummary(ledgersData.rawText);
+      if (targetLedger) {
+        if (!matched) {
+          lightsplitClient.selectLedger(targetLedger.id, targetLedger.name);
+          setLsStatus((prev) => ({
+            ...prev,
+            selectedLedger: { id: targetLedger.id, name: targetLedger.name },
+          }));
+        }
+        await loadLedgerExpenses(targetLedger.id, targetLedger.currency);
+      } else {
+        setLsExpenses([]);
+        if (ledgersData.rawText) setLsRawSummary(ledgersData.rawText);
       }
     } catch (err) {
-      setLsError(err instanceof Error ? err.message : '同步 Lightsplit 失敗');
+      setLsError(err instanceof Error ? err.message : '讀取 Lightsplit 帳本失敗');
+      setLsDebug(lightsplitClient.getDebugInfo());
     } finally {
       setLsLoading(false);
     }
@@ -147,7 +157,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
 
   useEffect(() => {
     loadLightsplitData();
-  }, [loadLightsplitData]);
+  }, [loadLightsplitData, lightsplitRefreshKey]);
 
   const handleStartOAuth = async () => {
     setLsError(null);
@@ -188,6 +198,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
     setLedgers([]);
     setLsExpenses([]);
     setLsRawSummary('');
+    setLsDebug(null);
   };
 
   const handleSelectLedger = async (ledger: LightsplitLedger) => {
@@ -196,35 +207,71 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
       ...prev,
       selectedLedger: { id: ledger.id, name: ledger.name },
     }));
-    await loadLedgerExpenses(ledger.id);
+    await loadLedgerExpenses(ledger.id, ledger.currency);
   };
 
-  const handleAddLightsplitExpense = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const ledgerId = lsStatus.selectedLedger?.id;
-    const amt = Number(lsAmount);
-    if (!ledgerId || !(amt > 0) || !lsTitle.trim()) return;
-    setLsSubmitting(true);
-    setLsError(null);
-    try {
-      await lightsplitClient.addLedgerExpense(ledgerId, {
-        title: lsTitle.trim(),
-        amount: amt,
-        currency: lsCurrency,
-        category: lsCategory,
-        date: lsDate,
-      });
-      setLsTitle('');
-      setLsAmount('');
-      await loadLedgerExpenses(ledgerId);
-    } catch (err) {
-      setLsError(err instanceof Error ? err.message : '寫入失敗');
-    } finally {
-      setLsSubmitting(false);
+  // Lightsplit Read-Only Aggregations
+  const activeLedger = useMemo(
+    () => ledgers.find((l) => l.id === lsStatus.selectedLedger?.id) || ledgers[0],
+    [ledgers, lsStatus.selectedLedger],
+  );
+  const ledgerCurrency = activeLedger?.currency || lsExpenses[0]?.currency || 'TWD';
+
+  const lsStats = useMemo(() => {
+    let expense = 0;
+    let income = 0;
+    let settlementCount = 0;
+    const catMap = new Map<string, number>();
+
+    for (const ex of lsExpenses) {
+      if (ex.type === 'income') {
+        income += ex.amount;
+      } else if (ex.type === 'settlement') {
+        settlementCount += 1;
+      } else {
+        expense += ex.amount;
+        const cat = ex.category || '一般消費';
+        catMap.set(cat, (catMap.get(cat) || 0) + ex.amount);
+      }
     }
-  };
 
-  // Local SQLite calculations
+    const categories = Array.from(catMap.entries())
+      .map(([name, value]) => ({ name, value }))
+      .sort((a, b) => b.value - a.value);
+
+    return {
+      expense,
+      income,
+      net: income - expense,
+      settlementCount,
+      categories,
+    };
+  }, [lsExpenses]);
+
+  const filteredLsExpenses = useMemo(
+    () =>
+      lsFilter === 'all' ? lsExpenses : lsExpenses.filter((ex) => ex.type === lsFilter),
+    [lsExpenses, lsFilter],
+  );
+
+  const fmtLedgerAmt = useCallback(
+    (v: number) =>
+      `${ledgerCurrency} ${new Intl.NumberFormat('en-US', {
+        maximumFractionDigits: 2,
+      }).format(Math.abs(v))}`,
+    [ledgerCurrency],
+  );
+  const fmtLedgerSigned = useCallback(
+    (v: number) => {
+      const sign = v > 0 ? '+' : v < 0 ? '-' : '';
+      return `${sign}${ledgerCurrency} ${new Intl.NumberFormat('en-US', {
+        maximumFractionDigits: 2,
+      }).format(Math.abs(v))}`;
+    },
+    [ledgerCurrency],
+  );
+
+  // Local Cashflow calculations
   const cashflows = useMemo(
     () => transactions.filter((t) => t.tx_type === 'expense' || t.tx_type === 'income'),
     [transactions],
@@ -297,7 +344,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                 />
               )}
               <BookOpen className="w-3.5 h-3.5 relative z-10" />
-              <span className="relative z-10">Lightsplit 帳本</span>
+              <span className="relative z-10">Lightsplit 帳本（唯讀）</span>
               {lsStatus.connected && (
                 <span className="w-1.5 h-1.5 rounded-full bg-[var(--market-up)] relative z-10" />
               )}
@@ -323,8 +370,8 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
         <div className="text-[12px] text-ink-subtle">
           {sourceMode === 'lightsplit'
             ? lsStatus.connected
-              ? `已登入 Lightsplit · ${lsStatus.selectedLedger?.name || '請選擇帳本'}`
-              : '登入 Lightsplit 即可讀取並選擇內部既有帳本'
+              ? `唯讀同步 Lightsplit · ${activeLedger?.name || '請選擇帳本'}`
+              : '登入後選擇帳號內既有帳本進行唯讀檢視'
             : '儲存在本機瀏覽器（登入 GitHub 可跨裝置同步）'}
         </div>
       </SpotlightCard>
@@ -351,11 +398,11 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
               </div>
               <div>
                 <h2 className="text-[17px] font-semibold text-ink">
-                  連結您的 Lightsplit 帳號與既有帳本
+                  連結您的 Lightsplit 帳號（唯讀檢視帳本收支）
                 </h2>
                 <p className="text-[13px] text-ink-subtle mt-1 leading-relaxed">
-                  透過 Lightsplit 官方 OAuth 2.1 + PKCE 安全授權登入，即可直接選擇您在 Lightsplit
-                  內部已建立的個人或多人分帳帳本，同步檢視消費明細與新增支出。
+                  透過 Lightsplit 官方 OAuth 2.1 + PKCE 安全授權登入後，可選擇帳號內已有的個人或多人分帳帳本，
+                  <strong className="text-ink">僅進行唯讀讀取與檢視</strong>收支統計與消費明細，絕不會修改或刪除您原有的帳本資料。
                 </p>
               </div>
             </div>
@@ -414,58 +461,75 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
             )}
           </SpotlightCard>
         ) : (
-          /* Lightsplit Authenticated Ledger Workspace */
+          /* Lightsplit Authenticated Read-Only Ledger Workspace */
           <div className="space-y-5">
             {/* Ledger Picker Header */}
-            <div className="surface-card p-4 md:p-5 space-y-3">
+            <SpotlightCard className="p-4 md:p-5 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-[var(--market-up)]" />
-                  <span className="text-[13.5px] font-medium text-ink">
-                    選擇 Lightsplit 內部帳本
+                <div className="flex items-center gap-2.5 flex-wrap">
+                  <CheckCircle2 className="w-4 h-4 text-[var(--market-up)] shrink-0" />
+                  <span className="text-[14px] font-medium text-ink">
+                    選擇帳號內現有帳本
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-surface-2 border border-hairline text-ink-subtle">
+                    <Eye className="w-3 h-3 text-accent" /> 唯讀讀取模式
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <button
+                  <MotionButton
                     onClick={() => loadLightsplitData()}
                     disabled={lsLoading}
-                    className="px-3 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-[12px] text-ink-muted flex items-center gap-1.5 cursor-pointer"
+                    className="px-3 py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-[12px] text-ink-muted flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${lsLoading ? 'animate-spin' : ''}`} />
-                    重新同步
-                  </button>
-                  <button
+                    重新讀取
+                  </MotionButton>
+                  <MotionButton
                     onClick={handleLogout}
                     className="px-3 py-1.5 rounded-full bg-[var(--market-down-bg)] text-[var(--market-down)] text-[12px] flex items-center gap-1.5 cursor-pointer"
                   >
                     <LogOut className="w-3.5 h-3.5" /> 登出
-                  </button>
+                  </MotionButton>
                 </div>
               </div>
 
               {ledgers.length > 0 ? (
                 <div className="flex flex-wrap gap-2">
                   {ledgers.map((l) => {
-                    const active = lsStatus.selectedLedger?.id === l.id;
+                    const active = activeLedger?.id === l.id;
                     return (
-                      <button
+                      <motion.button
                         key={l.id}
+                        whileTap={{ scale: 0.96 }}
+                        transition={SPRING_SNAPPY}
                         onClick={() => handleSelectLedger(l)}
-                        className={`px-3.5 py-2 rounded-xl text-[12.5px] border transition-colors cursor-pointer flex items-center gap-2 ${
+                        className={`relative px-3.5 py-2 rounded-xl text-[12.5px] border transition-colors cursor-pointer flex items-center gap-2 ${
                           active
-                            ? 'bg-accent text-white border-accent font-medium'
+                            ? 'text-white border-accent font-medium'
                             : 'bg-surface-2 text-ink-muted border-hairline hover:border-hairline-strong hover:text-ink'
                         }`}
                       >
-                        <span>{l.name}</span>
-                        <span className="text-[11px] font-mono-num opacity-80">{l.currency}</span>
-                      </button>
+                        {active && (
+                          <motion.span
+                            layoutId="ls-ledger-pill"
+                            transition={SPRING_SNAPPY}
+                            className="absolute inset-0 rounded-xl bg-accent"
+                          />
+                        )}
+                        <span className="relative z-10">{l.name}</span>
+                        <span className="relative z-10 text-[11px] font-mono-num opacity-80">
+                          {l.currency}
+                          {l.memberCount ? ` · ${l.memberCount}人` : ''}
+                        </span>
+                      </motion.button>
                     );
                   })}
                 </div>
               ) : (
                 <div className="text-[12.5px] text-ink-subtle">
-                  {lsLoading ? '正在讀取 Lightsplit 帳本清單...' : '尚未在 Lightsplit 找到既有帳本'}
+                  {lsLoading
+                    ? '正在讀取 Lightsplit 帳本清單...'
+                    : '尚未解析到既有帳本清單（可點下方「檢視 MCP 讀取診斷」確認回傳內容）'}
                 </div>
               )}
 
@@ -474,120 +538,213 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                   {lsError}
                 </div>
               )}
+
+              {lsDebug && (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowDebug(!showDebug)}
+                    className="inline-flex items-center gap-1 text-[11.5px] text-ink-tertiary hover:text-ink-muted cursor-pointer"
+                  >
+                    {showDebug ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                    <span>檢視 MCP 讀取診斷（共 {lsDebug.tools.length} 個工具）</span>
+                  </button>
+                  {showDebug && (
+                    <div className="mt-2 p-3 rounded-xl bg-canvas border border-hairline text-[11px] font-mono-num text-ink-subtle space-y-1.5 overflow-x-auto">
+                      <div>可用工具：{lsDebug.tools.join(', ') || '—'}</div>
+                      <div>帳本查詢工具：{lsDebug.ledgersTool || '—'}</div>
+                      <div>明細查詢工具：{lsDebug.expensesTool || '—'}</div>
+                      {lsDebug.rawLedgersText && (
+                        <details>
+                          <summary className="cursor-pointer text-ink-muted">原始帳本回傳內容</summary>
+                          <pre className="mt-1 whitespace-pre-wrap text-[10.5px]">{lsDebug.rawLedgersText}</pre>
+                        </details>
+                      )}
+                      {lsDebug.rawExpensesText && (
+                        <details>
+                          <summary className="cursor-pointer text-ink-muted">原始明細回傳內容</summary>
+                          <pre className="mt-1 whitespace-pre-wrap text-[10.5px]">{lsDebug.rawExpensesText}</pre>
+                        </details>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </SpotlightCard>
+
+            {/* Read-Only KPI Summary Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <SpotlightCard className="p-5">
+                <div className="text-[12px] text-ink-subtle">帳本累計支出 ({ledgerCurrency})</div>
+                <div
+                  className="text-[22px] md:text-[24px] font-mono-num font-semibold mt-2"
+                  style={{ color: 'var(--market-down)' }}
+                >
+                  <AnimatedNumber value={lsStats.expense} format={fmtLedgerAmt} />
+                </div>
+              </SpotlightCard>
+              <SpotlightCard className="p-5">
+                <div className="text-[12px] text-ink-subtle">帳本累計收入 ({ledgerCurrency})</div>
+                <div
+                  className="text-[22px] md:text-[24px] font-mono-num font-semibold mt-2"
+                  style={{ color: 'var(--market-up)' }}
+                >
+                  <AnimatedNumber value={lsStats.income} format={fmtLedgerAmt} />
+                </div>
+              </SpotlightCard>
+              <SpotlightCard className="p-5">
+                <div className="text-[12px] text-ink-subtle">
+                  收支淨額 ／ 讀取筆數
+                </div>
+                <div className="text-[20px] md:text-[22px] font-mono-num font-semibold text-ink mt-2 flex items-baseline gap-2 flex-wrap">
+                  <span
+                    style={{
+                      color: lsStats.net >= 0 ? 'var(--market-up)' : 'var(--market-down)',
+                    }}
+                  >
+                    <AnimatedNumber value={lsStats.net} format={fmtLedgerSigned} />
+                  </span>
+                  <span className="text-[12px] text-ink-subtle font-normal">
+                    ({lsExpenses.length} 筆{lsStats.settlementCount > 0 ? ` · 含 ${lsStats.settlementCount} 結算` : ''})
+                  </span>
+                </div>
+              </SpotlightCard>
             </div>
 
+            {/* Category Breakdown + Full-Width Read-Only Expenses List */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 md:gap-6">
-              {/* Add expense directly into selected Lightsplit ledger */}
-              <form
-                onSubmit={handleAddLightsplitExpense}
-                className="lg:col-span-5 surface-card p-5 space-y-4 h-fit"
-              >
-                <h3 className="text-[14.5px] font-medium text-ink">
-                  記一筆至「{lsStatus.selectedLedger?.name || '所選帳本'}」
-                </h3>
-
-                <div>
-                  <label className="block text-[11px] text-ink-subtle mb-1">消費項目</label>
-                  <input
-                    type="text"
-                    required
-                    value={lsTitle}
-                    onChange={(e) => setLsTitle(e.target.value)}
-                    placeholder="例如 團隊聚餐 / 日常採買"
-                    className="w-full px-3 py-2 rounded-xl bg-canvas border border-hairline focus:border-accent outline-none text-[13px] text-ink"
-                  />
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] text-ink-subtle mb-1">金額</label>
-                    <input
-                      type="number"
-                      step="any"
-                      required
-                      value={lsAmount}
-                      onChange={(e) => setLsAmount(e.target.value)}
-                      placeholder="350"
-                      className="w-full px-3 py-2 rounded-xl bg-canvas border border-hairline focus:border-accent outline-none text-[13px] font-mono-num text-ink"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-ink-subtle mb-1">幣別</label>
-                    <select
-                      value={lsCurrency}
-                      onChange={(e) => setLsCurrency(e.target.value as CurrencyCode)}
-                      className="w-full px-3 py-2 rounded-xl bg-canvas border border-hairline text-[13px] font-mono-num text-ink"
-                    >
-                      <option value="TWD">TWD</option>
-                      <option value="USD">USD</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] text-ink-subtle mb-1">分類</label>
-                    <select
-                      value={lsCategory}
-                      onChange={(e) => setLsCategory(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-canvas border border-hairline text-[13px] text-ink"
-                    >
-                      {EXPENSE_CATS.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-ink-subtle mb-1">日期</label>
-                    <input
-                      type="date"
-                      value={lsDate}
-                      onChange={(e) => setLsDate(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-canvas border border-hairline text-[13px] font-mono-num text-ink"
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={lsSubmitting || !lsStatus.selectedLedger?.id}
-                  className="w-full py-2.5 rounded-full bg-accent hover:bg-accent-hover text-white text-[13px] font-medium flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>{lsSubmitting ? '同步寫入中...' : '新增至 Lightsplit 帳本'}</span>
-                </button>
-              </form>
-
-              {/* Lightsplit Ledger Expenses List */}
-              <div className="lg:col-span-7 surface-card overflow-hidden">
-                <div className="px-5 py-4 border-b border-hairline flex items-center justify-between">
-                  <h3 className="text-[14px] font-medium text-ink">
-                    帳本消費明細（{lsStatus.selectedLedger?.name || '未選擇'}）
-                  </h3>
-                  <span className="text-[12px] text-ink-subtle">共 {lsExpenses.length} 筆</span>
-                </div>
-
-                {lsExpenses.length > 0 ? (
-                  <div className="divide-y divide-hairline/70">
-                    {lsExpenses.map((ex) => (
-                      <div
-                        key={ex.id}
-                        className="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-surface-2"
-                      >
-                        <div className="min-w-0">
-                          <div className="text-[13.5px] font-medium text-ink truncate">{ex.title}</div>
-                          <div className="text-[11.5px] text-ink-subtle mt-0.5">
-                            {ex.date} · {ex.category}
-                            {ex.payer ? ` · 付款人 ${ex.payer}` : ''}
-                          </div>
+              <SpotlightCard className="lg:col-span-4 p-5 space-y-3 h-fit">
+                <h4 className="text-[14px] font-medium text-ink">支出分類統計（唯讀）</h4>
+                {lsStats.categories.length === 0 ? (
+                  <p className="text-[12px] text-ink-tertiary">此帳本尚無可統計之分類支出</p>
+                ) : (
+                  lsStats.categories.map((item) => {
+                    const pct = lsStats.expense > 0 ? (item.value / lsStats.expense) * 100 : 0;
+                    return (
+                      <div key={item.name}>
+                        <div className="flex justify-between text-[12px] mb-1">
+                          <span className="text-ink-muted truncate">{item.name}</span>
+                          <span className="font-mono-num text-ink-subtle shrink-0">
+                            {ledgerCurrency} {item.value.toLocaleString()} ({pct.toFixed(1)}%)
+                          </span>
                         </div>
-                        <div className="font-mono-num text-[13.5px] font-medium text-[var(--market-down)] shrink-0">
-                          -{ex.currency} {ex.amount.toLocaleString()}
+                        <div className="h-1.5 rounded-full bg-surface-2 overflow-hidden">
+                          <motion.div
+                            initial={{ width: 0 }}
+                            animate={{ width: `${pct}%` }}
+                            transition={SPRING_SNAPPY}
+                            className="h-full bg-accent rounded-full"
+                          />
                         </div>
                       </div>
-                    ))}
+                    );
+                  })
+                )}
+              </SpotlightCard>
+
+              <SpotlightCard className="lg:col-span-8 overflow-hidden">
+                <div className="px-5 py-4 border-b border-hairline flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-[14px] font-medium text-ink">
+                      帳本收支明細（{activeLedger?.name || '未選擇'}）
+                    </h3>
+                    <span className="text-[11.5px] text-ink-subtle">
+                      唯讀同步檢視 · 共 {filteredLsExpenses.length} 筆
+                    </span>
+                  </div>
+
+                  <div className="flex items-center p-0.5 rounded-full bg-canvas border border-hairline">
+                    {(
+                      [
+                        { id: 'all', label: '全部' },
+                        { id: 'expense', label: '支出' },
+                        { id: 'income', label: '收入' },
+                        { id: 'settlement', label: '結算' },
+                      ] as const
+                    ).map((f) => {
+                      const active = lsFilter === f.id;
+                      return (
+                        <button
+                          key={f.id}
+                          onClick={() => setLsFilter(f.id)}
+                          className={`relative px-2.5 py-1 rounded-full text-[11.5px] cursor-pointer ${
+                            active ? 'text-white font-medium' : 'text-ink-subtle hover:text-ink'
+                          }`}
+                        >
+                          {active && (
+                            <motion.span
+                              layoutId="ls-type-pill"
+                              transition={SPRING_SNAPPY}
+                              className="absolute inset-0 rounded-full bg-accent"
+                            />
+                          )}
+                          <span className="relative z-10">{f.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {filteredLsExpenses.length > 0 ? (
+                  <div className="divide-y divide-hairline/70">
+                    {filteredLsExpenses.map((ex) => {
+                      const isIncome = ex.type === 'income';
+                      const isSettlement = ex.type === 'settlement';
+                      return (
+                        <div
+                          key={ex.id}
+                          className="px-5 py-3.5 flex items-center justify-between gap-3 hover:bg-surface-2 transition-colors"
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div
+                              className="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
+                              style={{
+                                backgroundColor: isIncome
+                                  ? 'var(--market-up-bg)'
+                                  : isSettlement
+                                    ? 'var(--bg-surface-3)'
+                                    : 'var(--market-down-bg)',
+                                color: isIncome
+                                  ? 'var(--market-up)'
+                                  : isSettlement
+                                    ? 'var(--text-subtle)'
+                                    : 'var(--market-down)',
+                              }}
+                            >
+                              {isIncome ? (
+                                <ArrowDownLeft className="w-4 h-4" />
+                              ) : isSettlement ? (
+                                <Repeat className="w-3.5 h-3.5" />
+                              ) : (
+                                <ArrowUpRight className="w-4 h-4" />
+                              )}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-[13.5px] font-medium text-ink truncate">{ex.title}</div>
+                              <div className="text-[11.5px] text-ink-subtle mt-0.5 truncate">
+                                {ex.date} · {ex.category}
+                                {ex.payer ? ` · 付款人 ${ex.payer}` : ''}
+                                {ex.note ? ` · ${ex.note}` : ''}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div
+                            className="font-mono-num text-[13.5px] font-medium shrink-0"
+                            style={{
+                              color: isIncome
+                                ? 'var(--market-up)'
+                                : isSettlement
+                                  ? 'var(--text-muted)'
+                                  : 'var(--market-down)',
+                            }}
+                          >
+                            {isIncome ? '+' : isSettlement ? '' : '-'}
+                            {ex.currency} {ex.amount.toLocaleString()}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 ) : lsRawSummary ? (
                   <pre className="p-5 text-[12px] font-mono-num text-ink-muted whitespace-pre-wrap overflow-x-auto">
@@ -595,18 +752,18 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                   </pre>
                 ) : (
                   <div className="py-12 text-center text-[13px] text-ink-subtle">
-                    {lsLoading ? '正在載入 Lightsplit 帳本明細...' : '此帳本目前尚無消費明細'}
+                    {lsLoading ? '正在讀取 Lightsplit 帳本收支明細...' : '此帳本目前尚無收支明細'}
                   </div>
                 )}
-              </div>
+              </SpotlightCard>
             </div>
           </div>
         )
       ) : (
-        /* Local SQLite Cashflow Mode */
+        /* Local Cashflow Mode */
         <>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="surface-card p-5">
+            <SpotlightCard className="p-5">
               <div className="text-[12px] text-ink-subtle">累計記錄收入 ({displayCurrency})</div>
               <div
                 className="text-[22px] md:text-[24px] font-mono-num font-semibold mt-2"
@@ -614,8 +771,8 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
               >
                 {formatMoney(totalIncome, displayCurrency)}
               </div>
-            </div>
-            <div className="surface-card p-5">
+            </SpotlightCard>
+            <SpotlightCard className="p-5">
               <div className="text-[12px] text-ink-subtle">累計消費支出 ({displayCurrency})</div>
               <div
                 className="text-[22px] md:text-[24px] font-mono-num font-semibold mt-2"
@@ -623,8 +780,8 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
               >
                 {formatMoney(totalExpense, displayCurrency)}
               </div>
-            </div>
-            <div className="surface-card p-5">
+            </SpotlightCard>
+            <SpotlightCard className="p-5">
               <div className="text-[12px] text-ink-subtle">淨現金流 / 儲蓄率</div>
               <div className="text-[22px] md:text-[24px] font-mono-num font-semibold text-ink mt-2">
                 {formatMoney(netCashflow, displayCurrency, { showSign: true })}
@@ -632,7 +789,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                   ({savingsRate.toFixed(1)}%)
                 </span>
               </div>
-            </div>
+            </SpotlightCard>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 md:gap-6">
@@ -719,17 +876,17 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                   className="w-full px-3 py-2 rounded-xl bg-canvas border border-hairline text-[13px] text-ink"
                 />
 
-                <button
+                <MotionButton
                   type="submit"
                   disabled={saving}
                   className="w-full py-2.5 rounded-full bg-accent hover:bg-accent-hover text-white text-[13px] font-medium flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span>{saving ? '儲存中...' : `新增${txType === 'expense' ? '消費支出' : '收入'}`}</span>
-                </button>
+                </MotionButton>
               </form>
 
-              <div className="surface-card p-5 space-y-3">
+              <SpotlightCard className="p-5 space-y-3">
                 <h4 className="text-[13.5px] font-medium text-ink">支出分類佔比</h4>
                 {expenseBreakdown.length === 0 ? (
                   <p className="text-[12px] text-ink-tertiary">尚無支出紀錄</p>
@@ -751,10 +908,10 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                     );
                   })
                 )}
-              </div>
+              </SpotlightCard>
             </div>
 
-            <div className="lg:col-span-7 surface-card overflow-hidden">
+            <SpotlightCard className="lg:col-span-7 overflow-hidden">
               <div className="px-5 py-4 border-b border-hairline flex items-center justify-between">
                 <h3 className="text-[14px] font-medium text-ink">近期本地收支明細</h3>
                 <span className="text-[12px] text-ink-subtle">共 {cashflows.length} 筆</span>
@@ -798,19 +955,20 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
                             {isIncome ? '+' : '-'}
                             {formatMoney(cf.total_amount, cf.currency)}
                           </span>
-                          <button
+                          <MotionButton
                             onClick={() => onDeleteTransaction(cf.id)}
+                            title="刪除紀錄（可復原）"
                             className="p-1.5 rounded hover:bg-[var(--market-down-bg)] text-ink-tertiary hover:text-[var(--market-down)] cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          </MotionButton>
                         </div>
                       </div>
                     );
                   })
                 )}
               </div>
-            </div>
+            </SpotlightCard>
           </div>
         </>
       )}

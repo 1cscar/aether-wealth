@@ -28,7 +28,7 @@ interface PendingOAuthState {
   createdAt: number;
 }
 
-interface McpToolDef {
+export interface McpToolDef {
   name: string;
   description?: string;
   inputSchema?: {
@@ -37,6 +37,17 @@ interface McpToolDef {
     required?: string[];
   };
 }
+
+export interface LightsplitDebugInfo {
+  tools: string[];
+  ledgersTool: string;
+  expensesTool: string;
+  rawLedgersText: string;
+  rawExpensesText: string;
+}
+
+const WRITE_TOOL_RE =
+  /^(add|create|new|post|put|update|edit|patch|modify|delete|remove|destroy|settle|pay|invite|join|leave|archive|rename)_?/i;
 
 function bytesToBase64Url(bytes: Uint8Array): string {
   let bin = '';
@@ -107,6 +118,10 @@ function savePending(pending: PendingOAuthState | null): void {
   else localStorage.setItem(PENDING_STORAGE_KEY, JSON.stringify(pending));
 }
 
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return Boolean(v && typeof v === 'object' && !Array.isArray(v));
+}
+
 function extractTextFromMcpResult(result: unknown): string {
   if (!result || typeof result !== 'object') return String(result ?? '');
   const r = result as { content?: Array<{ type?: string; text?: string }> };
@@ -119,45 +134,445 @@ function extractTextFromMcpResult(result: unknown): string {
   return JSON.stringify(result, null, 2);
 }
 
-function tryParseJsonPayload(result: unknown): unknown {
-  if (result && typeof result === 'object') {
-    const r = result as {
-      structuredContent?: unknown;
-      content?: Array<{ type?: string; text?: string }>;
-    };
-    if (r.structuredContent !== undefined) return r.structuredContent;
-    if (Array.isArray(r.content)) {
-      for (const item of r.content) {
-        if (typeof item?.text === 'string') {
-          const trimmed = item.text.trim();
-          if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-            try {
-              return JSON.parse(trimmed);
-            } catch {
-              // continue
-            }
-          }
-          const match =
-            trimmed.match(/```json\s*([\s\S]*?)```/i) ||
-            trimmed.match(/(\[[\s\S]*\]|\{[\s\S]*\})/);
-          if (match) {
-            try {
-              return JSON.parse(match[1]);
-            } catch {
-              // ignore
-            }
-          }
+function assertMcpNotError(result: unknown): void {
+  if (isPlainObject(result) && result.isError === true) {
+    const msg = extractTextFromMcpResult(result).trim();
+    throw new Error(msg || 'Lightsplit MCP 回傳錯誤');
+  }
+}
+
+/**
+ * Safely parses JSON from an MCP tool result ONLY when the payload is an actual
+ * JSON object or array of objects (never accidental prose matches like "[1]").
+ */
+export function tryParseStructuredPayload(result: unknown): unknown {
+  if (!isPlainObject(result)) return null;
+  const r = result as {
+    structuredContent?: unknown;
+    content?: Array<{ type?: string; text?: string }>;
+  };
+
+  if (r.structuredContent !== undefined && r.structuredContent !== null) {
+    return r.structuredContent;
+  }
+
+  if (!Array.isArray(r.content)) return null;
+
+  for (const item of r.content) {
+    if (typeof item?.text !== 'string') continue;
+    const trimmed = item.text.trim();
+    if (!trimmed) continue;
+
+    if (
+      (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
+      (trimmed.startsWith('[') && trimmed.endsWith(']'))
+    ) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (isPlainObject(parsed) || (Array.isArray(parsed) && parsed.every(isPlainObject))) {
+          return parsed;
         }
+      } catch {
+        // continue
+      }
+    }
+
+    const fenced = trimmed.match(/```json\s*([\s\S]*?)```/i);
+    if (fenced?.[1]) {
+      try {
+        const parsed = JSON.parse(fenced[1].trim());
+        if (isPlainObject(parsed) || (Array.isArray(parsed) && parsed.every(isPlainObject))) {
+          return parsed;
+        }
+      } catch {
+        // continue
       }
     }
   }
+
   return null;
+}
+
+function findObjectArray(
+  root: unknown,
+  preferredKeys: string[],
+  depth = 0,
+): Array<Record<string, unknown>> | null {
+  if (depth > 4 || root === null || root === undefined) return null;
+
+  if (Array.isArray(root)) {
+    const objs = root.filter(isPlainObject);
+    return objs.length > 0 ? objs : root.length === 0 ? [] : null;
+  }
+
+  if (!isPlainObject(root)) return null;
+
+  const lowerMap = new Map<string, unknown>();
+  for (const [k, v] of Object.entries(root)) {
+    lowerMap.set(k.toLowerCase(), v);
+  }
+
+  for (const key of preferredKeys) {
+    const candidate = lowerMap.get(key.toLowerCase());
+    if (Array.isArray(candidate)) {
+      const objs = candidate.filter(isPlainObject);
+      if (objs.length > 0) return objs;
+      if (candidate.length === 0) return [];
+    }
+  }
+
+  for (const wrapper of [...preferredKeys, 'data', 'result', 'payload', 'response', 'body', 'group', 'ledger']) {
+    const child = lowerMap.get(wrapper.toLowerCase());
+    if (isPlainObject(child)) {
+      const nested = findObjectArray(child, preferredKeys, depth + 1);
+      if (nested !== null) return nested;
+    }
+  }
+
+  for (const v of Object.values(root)) {
+    if (Array.isArray(v)) {
+      const objs = v.filter(isPlainObject);
+      if (objs.length > 0) return objs;
+    }
+  }
+
+  return null;
+}
+
+function pickString(obj: Record<string, unknown>, keys: string[]): string {
+  for (const k of keys) {
+    const val = obj[k];
+    if (typeof val === 'string' && val.trim()) return val.trim();
+    if (typeof val === 'number' && Number.isFinite(val)) return String(val);
+    if (isPlainObject(val)) {
+      const inner =
+        (typeof val.name === 'string' && val.name) ||
+        (typeof val.displayName === 'string' && val.displayName) ||
+        (typeof val.display_name === 'string' && val.display_name) ||
+        (typeof val.title === 'string' && val.title) ||
+        (typeof val.label === 'string' && val.label) ||
+        (typeof val.nickname === 'string' && val.nickname) ||
+        (typeof val.code === 'string' && val.code);
+      if (inner && inner.trim()) return inner.trim();
+    }
+  }
+  return '';
+}
+
+function parseNumericAmount(val: unknown): number | null {
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (typeof val === 'string') {
+    const cleaned = val.replace(/[,$\sA-Za-z]/g, '');
+    if (!cleaned || cleaned === '-' || cleaned === '.') return null;
+    const n = Number(cleaned);
+    return Number.isFinite(n) ? n : null;
+  }
+  if (isPlainObject(val)) {
+    return (
+      parseNumericAmount(val.amount) ??
+      parseNumericAmount(val.value) ??
+      parseNumericAmount(val.total) ??
+      (typeof val.cents === 'number' ? val.cents / 100 : null)
+    );
+  }
+  return null;
+}
+
+function normalizeIsoDate(raw: string): string {
+  if (!raw) return '';
+  const iso = raw.match(/\d{4}-\d{2}-\d{2}/);
+  if (iso) return iso[0];
+  const slash = raw.match(/(\d{4})\/(\d{1,2})\/(\d{1,2})/);
+  if (slash) {
+    return `${slash[1]}-${slash[2].padStart(2, '0')}-${slash[3].padStart(2, '0')}`;
+  }
+  const ts = Date.parse(raw);
+  if (!Number.isNaN(ts)) return new Date(ts).toISOString().slice(0, 10);
+  return '';
+}
+
+export function parseLedgersFromText(rawText: string): LightsplitLedger[] {
+  const lines = rawText.split('\n').map((l) => l.trim()).filter(Boolean);
+  const out: LightsplitLedger[] = [];
+  const seenIds = new Set<string>();
+
+  for (const line of lines) {
+    const idMatch = line.match(/(?:group_?id|ledger_?id|book_?id|id)\s*[:=]\s*`?([a-zA-Z0-9_-]{2,64})`?/i);
+    if (!idMatch) continue;
+    const id = idMatch[1];
+    if (seenIds.has(id)) continue;
+
+    let name = '';
+    const boldMatch = line.match(/\*\*([^*]+)\*\*/);
+    if (boldMatch?.[1]) {
+      name = boldMatch[1].trim();
+    } else {
+      name = line
+        .replace(/^[-*•\d.)\s]+/, '')
+        .replace(/\(.*$/, '')
+        .replace(/\[.*$/, '')
+        .replace(/`[^`]+`/g, '')
+        .replace(/[-:|]+$/, '')
+        .trim();
+    }
+    if (!name) continue;
+
+    const curMatch = line.match(/\b(TWD|USD|JPY|EUR|HKD|KRW|GBP|AUD|SGD|CNY|USDT)\b/);
+    const memberMatch = line.match(/(\d+)\s*(?:members?|位成員|人)/i);
+
+    seenIds.add(id);
+    out.push({
+      id,
+      name,
+      currency: curMatch ? curMatch[1] : 'TWD',
+      memberCount: memberMatch ? Number(memberMatch[1]) : undefined,
+    });
+  }
+
+  return out;
+}
+
+export function parseLedgersFromMcpResult(result: unknown): {
+  ledgers: LightsplitLedger[];
+  rawText: string;
+} {
+  const rawText = extractTextFromMcpResult(result);
+  const parsed = tryParseStructuredPayload(result);
+  const arr = findObjectArray(parsed, [
+    'groups',
+    'ledgers',
+    'books',
+    'accounts',
+    'wallets',
+    'items',
+    'list',
+    'data',
+  ]);
+
+  if (arr && arr.length > 0) {
+    const mapped: LightsplitLedger[] = [];
+    for (const g of arr) {
+      const id = pickString(g, [
+        'id',
+        'group_id',
+        'groupId',
+        'ledger_id',
+        'ledgerId',
+        'book_id',
+        'bookId',
+        '_id',
+        'uuid',
+      ]);
+      const name = pickString(g, [
+        'name',
+        'group_name',
+        'groupName',
+        'title',
+        'ledger_name',
+        'ledgerName',
+        'book_name',
+        'bookName',
+        'label',
+      ]);
+      if (!id && !name) continue;
+      const currency =
+        pickString(g, [
+          'currency',
+          'default_currency',
+          'defaultCurrency',
+          'base_currency',
+          'baseCurrency',
+          'currency_code',
+          'currencyCode',
+        ]) || 'TWD';
+      const memberCount =
+        typeof g.member_count === 'number'
+          ? g.member_count
+          : typeof g.memberCount === 'number'
+            ? g.memberCount
+            : Array.isArray(g.members)
+              ? g.members.length
+              : undefined;
+      const description = typeof g.description === 'string' ? g.description : undefined;
+
+      mapped.push({
+        id: id || name,
+        name: name || id,
+        currency: currency.toUpperCase(),
+        memberCount,
+        description,
+      });
+    }
+    if (mapped.length > 0) {
+      return { ledgers: mapped, rawText };
+    }
+  }
+
+  const textLedgers = parseLedgersFromText(rawText);
+  return { ledgers: textLedgers, rawText };
+}
+
+export function parseExpensesFromMcpResult(
+  result: unknown,
+  defaultCurrency = 'TWD',
+): {
+  expenses: LightsplitExpense[];
+  rawSummary: string;
+} {
+  const rawSummary = extractTextFromMcpResult(result);
+  const parsed = tryParseStructuredPayload(result);
+  const arr = findObjectArray(parsed, [
+    'expenses',
+    'transactions',
+    'records',
+    'entries',
+    'bills',
+    'items',
+    'history',
+    'activities',
+    'data',
+  ]);
+
+  if (arr && arr.length > 0) {
+    const expenses: LightsplitExpense[] = [];
+    for (let idx = 0; idx < arr.length; idx += 1) {
+      const item = arr[idx];
+      const title = pickString(item, [
+        'description',
+        'title',
+        'name',
+        'item',
+        'subject',
+        'summary',
+        'memo',
+        'note',
+      ]);
+      const rawAmt =
+        parseNumericAmount(item.amount) ??
+        parseNumericAmount(item.total_amount) ??
+        parseNumericAmount(item.totalAmount) ??
+        parseNumericAmount(item.cost) ??
+        parseNumericAmount(item.price) ??
+        parseNumericAmount(item.value) ??
+        parseNumericAmount(item.sum) ??
+        (typeof item.amount_cents === 'number'
+          ? item.amount_cents / 100
+          : typeof item.amountCents === 'number'
+            ? item.amountCents / 100
+            : null);
+
+      if (rawAmt === null && !title) continue;
+      if (
+        rawAmt === null &&
+        !item.date &&
+        !item.expense_date &&
+        !item.expenseDate &&
+        !item.created_at &&
+        !item.createdAt
+      ) {
+        continue;
+      }
+
+      const rawType = pickString(item, [
+        'type',
+        'tx_type',
+        'txType',
+        'kind',
+        'direction',
+        'entry_type',
+      ]).toLowerCase();
+      let type: LightsplitExpense['type'] = 'expense';
+      if (
+        rawType.includes('income') ||
+        rawType.includes('earn') ||
+        rawType.includes('deposit') ||
+        rawType.includes('credit') ||
+        rawType.includes('收入')
+      ) {
+        type = 'income';
+      } else if (
+        rawType.includes('settle') ||
+        rawType.includes('repay') ||
+        rawType.includes('transfer') ||
+        rawType.includes('結算') ||
+        rawType.includes('轉帳')
+      ) {
+        type = 'settlement';
+      }
+
+      const amountCurrency = isPlainObject(item.amount)
+        ? pickString(item.amount, ['currency', 'currency_code', 'currencyCode'])
+        : '';
+      const currency =
+        pickString(item, ['currency', 'currency_code', 'currencyCode']) ||
+        amountCurrency ||
+        defaultCurrency;
+
+      const dateRaw = pickString(item, [
+        'date',
+        'expense_date',
+        'expenseDate',
+        'transaction_date',
+        'transactionDate',
+        'spent_at',
+        'spentAt',
+        'occurred_at',
+        'occurredAt',
+        'paid_at',
+        'paidAt',
+        'created_at',
+        'createdAt',
+      ]);
+
+      const category =
+        pickString(item, ['category', 'category_name', 'categoryName', 'tag', 'group_category']) ||
+        (type === 'income' ? '收入' : type === 'settlement' ? '結算轉帳' : '一般消費');
+
+      const payer =
+        pickString(item, ['payer', 'paid_by', 'paidBy', 'payer_name', 'payerName', 'user']) ||
+        undefined;
+
+      const note = pickString(item, ['note', 'memo', 'remark', 'comment']) || undefined;
+      const id =
+        pickString(item, [
+          'id',
+          'expense_id',
+          'expenseId',
+          'transaction_id',
+          'transactionId',
+          '_id',
+        ]) || `ls-${idx}`;
+
+      expenses.push({
+        id,
+        title: title || category,
+        amount: Math.abs(rawAmt ?? 0),
+        currency: currency.toUpperCase(),
+        category,
+        date: normalizeIsoDate(dateRaw) || '—',
+        payer,
+        note: note && note !== title ? note : undefined,
+        type,
+      });
+    }
+
+    return { expenses, rawSummary };
+  }
+
+  return { expenses: [], rawSummary };
 }
 
 class BrowserLightsplitClient {
   private mcpSessionId: string | null = null;
   private cachedTools: McpToolDef[] = [];
   private rpcSeq = 1;
+  private debugInfo: LightsplitDebugInfo = {
+    tools: [],
+    ledgersTool: '',
+    expensesTool: '',
+    rawLedgersText: '',
+    rawExpensesText: '',
+  };
 
   public getStatus(): LightsplitStatus {
     const auth = loadAuth();
@@ -168,6 +583,10 @@ class BrowserLightsplitClient {
       selectedLedger: auth.selectedLedger,
       toolsCount: this.cachedTools.length,
     };
+  }
+
+  public getDebugInfo(): LightsplitDebugInfo {
+    return { ...this.debugInfo };
   }
 
   public hasPendingOAuthState(state: string): boolean {
@@ -278,7 +697,8 @@ class BrowserLightsplitClient {
       accessToken: tokenData.access_token,
       refreshToken: tokenData.refresh_token || '',
       expiresAt: Date.now() + (tokenData.expires_in || 3600) * 1000,
-      userLabel: 'Lightsplit OAuth 已連結',
+      userLabel: 'Lightsplit OAuth 已連結（唯讀）',
+      selectedLedger: { id: '', name: '' },
     });
 
     this.mcpSessionId = null;
@@ -294,7 +714,8 @@ class BrowserLightsplitClient {
       accessToken: clean,
       refreshToken: '',
       expiresAt: Date.now() + 30 * 86400_000,
-      userLabel: label || 'Bearer Token 已連結',
+      userLabel: label || 'Bearer Token 已連結（唯讀）',
+      selectedLedger: { id: '', name: '' },
     });
 
     this.mcpSessionId = null;
@@ -460,25 +881,37 @@ class BrowserLightsplitClient {
     await this.sendMcpRpc('initialize', {
       protocolVersion: '2025-03-26',
       capabilities: {},
-      clientInfo: { name: 'aetherwealth-web', version: '1.3.0' },
+      clientInfo: { name: 'aetherwealth-web', version: '1.3.1' },
     });
 
     await this.sendMcpRpc('notifications/initialized', undefined, true);
     const toolsRes = (await this.sendMcpRpc('tools/list', {})) as { tools?: McpToolDef[] } | null;
     this.cachedTools = toolsRes?.tools || [];
+    this.debugInfo.tools = this.cachedTools.map((t) => t.name);
     return this.cachedTools;
   }
 
-  private pickTool(patterns: RegExp[]): McpToolDef | undefined {
+  private getReadOnlyTools(): McpToolDef[] {
+    return this.cachedTools.filter((t) => !WRITE_TOOL_RE.test(t.name));
+  }
+
+  private pickReadTool(
+    patterns: RegExp[],
+    predicate?: (t: McpToolDef) => boolean,
+  ): McpToolDef | undefined {
+    const readTools = this.getReadOnlyTools();
+    const candidates = predicate ? readTools.filter(predicate) : readTools;
     for (const pat of patterns) {
-      const found = this.cachedTools.find((t) => pat.test(t.name));
+      const found = candidates.find((t) => pat.test(t.name));
       if (found) return found;
     }
     return undefined;
   }
 
   private async callTool(name: string, args: Record<string, unknown>): Promise<unknown> {
-    return this.sendMcpRpc('tools/call', { name, arguments: args });
+    const res = await this.sendMcpRpc('tools/call', { name, arguments: args });
+    assertMcpNotError(res);
+    return res;
   }
 
   private buildLedgerIdArgs(
@@ -486,163 +919,81 @@ class BrowserLightsplitClient {
     ledgerId: string,
     extra?: Record<string, unknown>,
   ): Record<string, unknown> {
-    const props = Object.keys(tool.inputSchema?.properties || {});
+    const props = tool.inputSchema?.properties || {};
+    const propKeys = Object.keys(props);
     const idKey =
-      props.find((k) => /^(group_?id|ledger_?id|book_?id)$/i.test(k)) ||
-      props.find((k) => k === 'id') ||
+      propKeys.find((k) => /^(group_?id|ledger_?id|book_?id|account_?id)$/i.test(k)) ||
+      propKeys.find((k) => k === 'id') ||
       'group_id';
-    return { [idKey]: ledgerId, ...extra };
+    const args: Record<string, unknown> = { [idKey]: ledgerId, ...extra };
+    if ('limit' in props && args.limit === undefined) {
+      args.limit = 100;
+    }
+    return args;
   }
 
   public async listLedgers(): Promise<{ ledgers: LightsplitLedger[]; rawText?: string }> {
     await this.ensureMcpInitialized();
-    const tool = this.pickTool([
-      /^(list|get)_(groups|ledgers|books)/i,
-      /(group|ledger|book)s?.*(list|get|all)/i,
-      /group|ledger|book/i,
-    ]);
+
+    const noRequiredId = (t: McpToolDef) =>
+      !(t.inputSchema?.required || []).some((r) => /(group|ledger|book|expense|id)/i.test(r));
+
+    const tool =
+      this.pickReadTool(
+        [
+          /^(list|get|fetch|read)_(my_|user_|all_)?(groups|ledgers|books|accounts)/i,
+          /(groups|ledgers|books).*(list|get|all)/i,
+          /^(groups|ledgers|books)$/i,
+          /group|ledger|book/i,
+        ],
+        noRequiredId,
+      ) ||
+      this.pickReadTool([
+        /^(list|get)_(groups|ledgers|books)/i,
+        /group|ledger|book/i,
+      ]);
 
     if (!tool) {
       throw new Error(
-        `找不到 Lightsplit 帳本列表工具，目前可用工具：${this.cachedTools.map((t) => t.name).join(', ')}`,
+        `找不到 Lightsplit 帳本讀取工具，目前可用工具：${this.cachedTools.map((t) => t.name).join(', ')}`,
       );
     }
 
+    this.debugInfo.ledgersTool = tool.name;
     const res = await this.callTool(tool.name, {});
-    const parsed = tryParseJsonPayload(res);
-    const rawText = extractTextFromMcpResult(res);
-
-    const arr = Array.isArray(parsed)
-      ? parsed
-      : parsed && typeof parsed === 'object'
-        ? ((parsed as Record<string, unknown>).groups ||
-            (parsed as Record<string, unknown>).ledgers ||
-            (parsed as Record<string, unknown>).items ||
-            (parsed as Record<string, unknown>).data)
-        : null;
-
-    if (Array.isArray(arr)) {
-      const ledgers: LightsplitLedger[] = arr.map((g: Record<string, unknown>, idx) => ({
-        id: String(g.id ?? g.group_id ?? g.ledger_id ?? g._id ?? idx),
-        name: String(g.name ?? g.title ?? g.group_name ?? `帳本 #${idx + 1}`),
-        currency: String(g.currency ?? g.default_currency ?? 'TWD'),
-        memberCount:
-          typeof g.member_count === 'number'
-            ? g.member_count
-            : Array.isArray(g.members)
-              ? g.members.length
-              : undefined,
-        description: typeof g.description === 'string' ? g.description : undefined,
-      }));
-      return { ledgers, rawText };
-    }
-
-    return { ledgers: [], rawText };
+    const parsed = parseLedgersFromMcpResult(res);
+    this.debugInfo.rawLedgersText = parsed.rawText;
+    return parsed;
   }
 
-  public async getLedgerExpenses(ledgerId: string): Promise<{
+  public async getLedgerExpenses(
+    ledgerId: string,
+    defaultCurrency = 'TWD',
+  ): Promise<{
     expenses: LightsplitExpense[];
     rawSummary: string;
   }> {
     await this.ensureMcpInitialized();
-    const tool = this.pickTool([
-      /^(list|get)_(expenses|transactions|records|items)/i,
-      /(expense|transaction|record).*list|get/i,
-      /get_group$|group_detail/i,
-      /expense|transaction/i,
+
+    const tool = this.pickReadTool([
+      /^(list|get|fetch|read|search|query)_(group_|ledger_)?(expenses|transactions|records|bills|entries|items|activities|history)/i,
+      /(expense|transaction|record|bill|entry)s?.*(list|get|read|history)/i,
+      /^(get|read|view|fetch)_(group|ledger|book)(_detail|_info|_summary)?$/i,
+      /expense|transaction|bill|record/i,
     ]);
 
     if (!tool) {
-      throw new Error('找不到 Lightsplit 查詢明細工具');
+      throw new Error(
+        `找不到 Lightsplit 唯讀明細工具，目前可用工具：${this.cachedTools.map((t) => t.name).join(', ')}`,
+      );
     }
 
+    this.debugInfo.expensesTool = tool.name;
     const args = this.buildLedgerIdArgs(tool, ledgerId);
     const res = await this.callTool(tool.name, args);
-    const rawSummary = extractTextFromMcpResult(res);
-    const parsed = tryParseJsonPayload(res);
-
-    const arr = Array.isArray(parsed)
-      ? parsed
-      : parsed && typeof parsed === 'object'
-        ? ((parsed as Record<string, unknown>).expenses ||
-            (parsed as Record<string, unknown>).transactions ||
-            (parsed as Record<string, unknown>).records ||
-            (parsed as Record<string, unknown>).items)
-        : null;
-
-    if (Array.isArray(arr)) {
-      const expenses: LightsplitExpense[] = arr.map((item: Record<string, unknown>, idx) => {
-        const rawAmt = Number(item.amount ?? item.total_amount ?? item.price ?? 0);
-        const rawType = String(item.type ?? item.tx_type ?? 'expense').toLowerCase();
-        const type: LightsplitExpense['type'] = rawType.includes('income')
-          ? 'income'
-          : rawType.includes('settle') || rawType.includes('transfer')
-            ? 'settlement'
-            : 'expense';
-        return {
-          id: String(item.id ?? item.expense_id ?? idx),
-          title: String(item.description ?? item.title ?? item.name ?? item.note ?? '消費紀錄'),
-          amount: Math.abs(rawAmt),
-          currency: String(item.currency ?? 'TWD'),
-          category: String(item.category ?? item.category_name ?? '一般消費'),
-          date:
-            String(item.date ?? item.expense_date ?? item.created_at ?? '').slice(0, 10) ||
-            new Date().toISOString().slice(0, 10),
-          payer:
-            typeof item.payer === 'string'
-              ? item.payer
-              : typeof item.paid_by === 'string'
-                ? item.paid_by
-                : undefined,
-          note: typeof item.note === 'string' ? item.note : undefined,
-          type,
-        };
-      });
-      return { expenses, rawSummary };
-    }
-
-    return { expenses: [], rawSummary };
-  }
-
-  public async addLedgerExpense(
-    ledgerId: string,
-    input: {
-      title: string;
-      amount: number;
-      currency: string;
-      category?: string;
-      date?: string;
-      note?: string;
-    },
-  ): Promise<{ resultText: string }> {
-    await this.ensureMcpInitialized();
-    const tool = this.pickTool([
-      /^(add|create|log|record)_(expense|transaction)/i,
-      /(add|create|new).*expense/i,
-    ]);
-
-    if (!tool) {
-      throw new Error('Lightsplit MCP 未提供新增支出工具');
-    }
-
-    const props = Object.keys(tool.inputSchema?.properties || {});
-    const args = this.buildLedgerIdArgs(tool, ledgerId);
-
-    const setIfProp = (candidates: string[], val: unknown, fallbackKey?: string) => {
-      const match = props.find((p) => candidates.includes(p.toLowerCase()));
-      if (match) args[match] = val;
-      else if (fallbackKey) args[fallbackKey] = val;
-    };
-
-    setIfProp(['description', 'title', 'name', 'item'], input.title, 'description');
-    setIfProp(['amount', 'total_amount', 'price', 'cost'], input.amount, 'amount');
-    setIfProp(['currency', 'currency_code'], input.currency, 'currency');
-    if (input.category) setIfProp(['category', 'category_name'], input.category);
-    if (input.date) setIfProp(['date', 'expense_date'], input.date);
-    if (input.note) setIfProp(['note', 'memo'], input.note);
-
-    const res = await this.callTool(tool.name, args);
-    return { resultText: extractTextFromMcpResult(res) };
+    const parsed = parseExpensesFromMcpResult(res, defaultCurrency);
+    this.debugInfo.rawExpensesText = parsed.rawSummary;
+    return parsed;
   }
 }
 

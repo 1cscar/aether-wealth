@@ -61,6 +61,7 @@ export function App() {
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+  const [lightsplitRefreshKey, setLightsplitRefreshKey] = useState(0);
   const oauthHandledRef = useRef(false);
 
   const handleSelectTab = useCallback((nextTab: NavTab) => {
@@ -96,9 +97,10 @@ export function App() {
       lightsplitClient
         .handleCallback(code, state)
         .then(() => {
+          setLightsplitRefreshKey((k) => k + 1);
           setLightsplitNotice({
             type: 'success',
-            text: '已成功登入 Lightsplit，正在載入您的既有帳本！',
+            text: '已成功登入 Lightsplit，正在讀取您帳號內的既有帳本！',
           });
         })
         .catch((err) => {
@@ -385,6 +387,7 @@ export function App() {
                       displayCurrency={settings.display_currency}
                       fxRate={fxRate}
                       lightsplitNotice={lightsplitNotice}
+                      lightsplitRefreshKey={lightsplitRefreshKey}
                       onAddTransaction={addTransaction}
                       onDeleteTransaction={handleDeleteTxWithUndo}
                     />

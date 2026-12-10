@@ -1,6 +1,6 @@
 {
   "name": "aether-wealth-platform",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "private": true,
   "description": "整合台股、美股、加密貨幣與未來消費支出擴充的可視化雲端資產管理系統",
   "scripts": {
