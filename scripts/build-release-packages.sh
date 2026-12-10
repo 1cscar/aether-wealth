@@ -18,16 +18,20 @@ fi
 rm -rf "$OUT_DIR"
 mkdir -p "$MAC_STAGE" "$WIN_STAGE"
 
-# 1. Generate macOS .icns and Windows .ico directly from icon-512.png
+# 1. Generate macOS .icns (native iconutil on macOS, pure Python on Linux) and Windows .ico
+APP_DIR="$MAC_STAGE/Towa.app"
+mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 ICONSET_DIR="$OUT_DIR/Towa.iconset"
 mkdir -p "$ICONSET_DIR"
 
-python3 - "$ICON_SRC" "$ICONSET_DIR" "$WIN_STAGE/Towa.ico" << 'PYEOF'
+python3 - "$ICON_SRC" "$ICONSET_DIR" "$WIN_STAGE/Towa.ico" "$APP_DIR/Contents/Resources/AppIcon.icns" << 'PYEOF'
+import io
 import os
+import struct
 import sys
 from PIL import Image
 
-icon_src, iconset_dir, ico_out = sys.argv[1], sys.argv[2], sys.argv[3]
+icon_src, iconset_dir, ico_out, icns_out = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 src = Image.open(icon_src).convert("RGBA")
 
 iconset_specs = [
@@ -43,9 +47,41 @@ iconset_specs = [
     ("icon_512x512@2x.png", 1024),
 ]
 
+png_by_size = {}
 for filename, size in iconset_specs:
-    resized = src.resize((size, size), Image.Resampling.LANCZOS)
-    resized.save(os.path.join(iconset_dir, filename), format="PNG")
+    if size not in png_by_size:
+        resized = src.resize((size, size), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        resized.save(buf, format="PNG")
+        png_by_size[size] = buf.getvalue()
+    with open(os.path.join(iconset_dir, filename), "wb") as f:
+        f.write(png_by_size[size])
+
+# Always build standard PNG-chunk .icns via Python so Linux runners without /usr/bin/iconutil work identically
+icns_chunks_spec = [
+    (b"icp4", 16),
+    (b"ic11", 32),
+    (b"icp5", 32),
+    (b"ic12", 64),
+    (b"icp6", 64),
+    (b"ic07", 128),
+    (b"ic13", 256),
+    (b"ic08", 256),
+    (b"ic14", 512),
+    (b"ic09", 512),
+    (b"ic10", 1024),
+]
+chunks = bytearray()
+for chunk_type, size in icns_chunks_spec:
+    data = png_by_size[size]
+    chunks.extend(chunk_type)
+    chunks.extend(struct.pack(">I", 8 + len(data)))
+    chunks.extend(data)
+
+with open(icns_out, "wb") as f:
+    f.write(b"icns")
+    f.write(struct.pack(">I", 8 + len(chunks)))
+    f.write(chunks)
 
 src.save(
     ico_out,
@@ -54,10 +90,10 @@ src.save(
 )
 PYEOF
 
-# 2. Build macOS Towa.app bundle with native AppIcon.icns
-APP_DIR="$MAC_STAGE/Towa.app"
-mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
-/usr/bin/iconutil -c icns "$ICONSET_DIR" -o "$APP_DIR/Contents/Resources/AppIcon.icns"
+# 2. Build macOS Towa.app bundle with native AppIcon.icns (prefer native iconutil on macOS when available)
+if [[ -x /usr/bin/iconutil && "${FORCE_PYTHON_ICNS:-0}" != "1" ]]; then
+  /usr/bin/iconutil -c icns "$ICONSET_DIR" -o "$APP_DIR/Contents/Resources/AppIcon.icns"
+fi
 rm -rf "$ICONSET_DIR"
 
 cat > "$APP_DIR/Contents/Info.plist" << EOF
