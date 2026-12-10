@@ -1,14 +1,26 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Loader2, Search, Sparkles, X } from 'lucide-react';
-import { AssetCategory, CurrencyCode, EnrichedHolding, RuntimeMode, SearchResult } from '../../types';
+import {
+  AssetCategory,
+  CurrencyCode,
+  EnrichedHolding,
+  RuntimeMode,
+  SearchResult,
+  Transaction,
+} from '../../types';
 import { cloudClient } from '../../sync/cloudClient';
-import { formatMoney, formatPercent, formatUnitPrice } from '../../utils/format';
+import { formatMoney, formatPercent, formatQuantity, formatUnitPrice } from '../../utils/format';
+import { getHoldingLastTxDate, getTodayDateStr } from '../../utils/portfolioTimeline';
 import { AssetAvatar } from '../Common/AssetAvatar';
+
+type EditActionMode = 'edit' | 'buy' | 'sell';
 
 interface AddAssetModalProps {
   open: boolean;
   runtimeMode: RuntimeMode;
   editingHolding: EnrichedHolding | null;
+  holdings: EnrichedHolding[];
+  transactions: Transaction[];
   categories: AssetCategory[];
   fxRate: number;
   displayCurrency: CurrencyCode;
@@ -24,6 +36,8 @@ interface AddAssetModalProps {
     manual_price?: number | null;
     logo_url?: string;
     notes?: string;
+    tx_type: 'buy' | 'sell';
+    tx_date: string;
   }) => Promise<void>;
   onSaveEdit: (
     id: number,
@@ -33,20 +47,33 @@ interface AddAssetModalProps {
       avg_cost: number;
       manual_price?: number | null;
       notes: string;
+      tx_date?: string;
     },
   ) => Promise<void>;
+  onTradeHolding: (payload: {
+    holding_id: number;
+    tx_type: 'buy' | 'sell';
+    quantity: number;
+    unit_price: number;
+    currency: CurrencyCode;
+    tx_date: string;
+    note: string;
+  }) => Promise<void>;
 }
 
 export const AddAssetModal: React.FC<AddAssetModalProps> = ({
   open,
   runtimeMode,
   editingHolding,
+  holdings,
+  transactions,
   categories,
   fxRate,
   displayCurrency,
   onClose,
   onSaveNew,
   onSaveEdit,
+  onTradeHolding,
 }) => {
   const [categoryId, setCategoryId] = useState('tw_stock');
   const [symbol, setSymbol] = useState('');
@@ -59,11 +86,20 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
   const [logoUrl, setLogoUrl] = useState('');
   const [notes, setNotes] = useState('');
 
+  const [newTxType, setNewTxType] = useState<'buy' | 'sell'>('buy');
+  const [editAction, setEditAction] = useState<EditActionMode>('edit');
+  const [txDate, setTxDate] = useState<string>(() => getTodayDateStr());
+
   const [searching, setSearching] = useState(false);
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [livePreviewPrice, setLivePreviewPrice] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const lastTxDateForEditing = useMemo(() => {
+    if (!editingHolding) return getTodayDateStr();
+    return getHoldingLastTxDate(editingHolding, transactions);
+  }, [editingHolding, transactions]);
 
   useEffect(() => {
     if (!open) return;
@@ -83,6 +119,8 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
       setLogoUrl(editingHolding.logo_url || '');
       setNotes(editingHolding.notes || '');
       setLivePreviewPrice(editingHolding.livePrice);
+      setEditAction('edit');
+      setTxDate(getHoldingLastTxDate(editingHolding, transactions));
     } else {
       setCategoryId('tw_stock');
       setSymbol('');
@@ -94,8 +132,27 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
       setManualPrice('');
       setLogoUrl('');
       setNotes('');
+      setNewTxType('buy');
+      setTxDate(getTodayDateStr());
     }
   }, [open, editingHolding]);
+
+  const handleSwitchEditAction = (mode: EditActionMode) => {
+    if (!editingHolding || mode === editAction) return;
+    setError(null);
+    setEditAction(mode);
+    if (mode === 'edit') {
+      setQuantity(String(editingHolding.quantity));
+      setAvgCost(String(editingHolding.avg_cost));
+      setNotes(editingHolding.notes || '');
+      setTxDate(lastTxDateForEditing);
+    } else {
+      setQuantity('');
+      setAvgCost(String(editingHolding.livePrice || editingHolding.avg_cost));
+      setNotes('');
+      setTxDate(getTodayDateStr());
+    }
+  };
 
   const handleCategoryChange = (nextId: string) => {
     setCategoryId(nextId);
@@ -109,6 +166,21 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
     setSearchResults([]);
     setLivePreviewPrice(null);
     setLogoUrl('');
+  };
+
+  const applySearchResult = (item: SearchResult) => {
+    setSymbol(item.symbol);
+    setDisplayName(item.name);
+    setMarket(item.market);
+    setCurrency(item.currency);
+    if (item.logo_url) setLogoUrl(item.logo_url);
+    if (item.price !== undefined) {
+      setLivePreviewPrice(item.price);
+      if (!avgCost) {
+        setAvgCost(String(item.price));
+      }
+    }
+    setSearchResults([]);
   };
 
   const handleSearch = async () => {
@@ -137,21 +209,6 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
     }
   };
 
-  const applySearchResult = (item: SearchResult) => {
-    setSymbol(item.symbol);
-    setDisplayName(item.name);
-    setMarket(item.market);
-    setCurrency(item.currency);
-    if (item.logo_url) setLogoUrl(item.logo_url);
-    if (item.price !== undefined) {
-      setLivePreviewPrice(item.price);
-      if (!avgCost) {
-        setAvgCost(String(item.price));
-      }
-    }
-    setSearchResults([]);
-  };
-
   if (!open) return null;
 
   const qtyNum = Number(quantity) || 0;
@@ -160,6 +217,20 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
   const estMarketVal = livePreviewPrice ? qtyNum * livePreviewPrice : null;
   const estPnl = estMarketVal !== null ? estMarketVal - totalCost : null;
 
+  const normalizedSymForSell = (() => {
+    let s = symbol.trim().toUpperCase();
+    if (categoryId === 'crypto' && s && !s.endsWith('USDT')) s = `${s}USDT`;
+    if (categoryId === 'tw_stock') s = s.replace(/\.TWO?$/i, '');
+    return s;
+  })();
+
+  const existingForNewSell =
+    !editingHolding && newTxType === 'sell'
+      ? holdings.find(
+          (h) => h.category_id === categoryId && h.symbol.toUpperCase() === normalizedSymForSell,
+        ) || null
+      : null;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -167,25 +238,60 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
       setError('請輸入資產代號');
       return;
     }
+    if (!txDate) {
+      setError('請選擇交易日期');
+      return;
+    }
     if (!(qtyNum > 0)) {
-      setError('持有數量必須大於 0');
+      setError(editingHolding && editAction === 'sell' ? '賣出數量必須大於 0' : '數量必須大於 0');
       return;
     }
     if (costNum < 0) {
-      setError('成本價不可小於 0');
+      setError('價格不可小於 0');
       return;
+    }
+
+    if (editingHolding) {
+      if (editAction === 'sell' && qtyNum > editingHolding.quantity + 1e-9) {
+        setError(`賣出數量不可超過目前持有數量（${formatQuantity(editingHolding.quantity)}）`);
+        return;
+      }
+    } else if (newTxType === 'sell') {
+      if (!existingForNewSell) {
+        setError('目前尚未持有此標的，無法建立賣出紀錄');
+        return;
+      }
+      if (qtyNum > existingForNewSell.quantity + 1e-9) {
+        setError(
+          `賣出數量不可超過目前持有數量（${formatQuantity(existingForNewSell.quantity)}）`,
+        );
+        return;
+      }
     }
 
     setSaving(true);
     try {
       if (editingHolding) {
-        await onSaveEdit(editingHolding.id, {
-          display_name: displayName.trim() || symbol.trim(),
-          quantity: qtyNum,
-          avg_cost: costNum,
-          manual_price: categoryId === 'cash' ? Number(manualPrice || 1) : null,
-          notes,
-        });
+        if (editAction === 'edit') {
+          await onSaveEdit(editingHolding.id, {
+            display_name: displayName.trim() || symbol.trim(),
+            quantity: qtyNum,
+            avg_cost: costNum,
+            manual_price: categoryId === 'cash' ? Number(manualPrice || 1) : null,
+            notes,
+            tx_date: txDate,
+          });
+        } else {
+          await onTradeHolding({
+            holding_id: editingHolding.id,
+            tx_type: editAction,
+            quantity: qtyNum,
+            unit_price: costNum,
+            currency: editingHolding.quote_currency,
+            tx_date: txDate,
+            note: notes.trim() || (editAction === 'buy' ? '加碼買入' : '賣出減碼'),
+          });
+        }
       } else {
         await onSaveNew({
           symbol: symbol.trim(),
@@ -198,6 +304,8 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
           manual_price: categoryId === 'cash' ? Number(manualPrice || 1) : null,
           logo_url: logoUrl,
           notes,
+          tx_type: newTxType,
+          tx_date: txDate,
         });
       }
       onClose();
@@ -207,6 +315,34 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
       setSaving(false);
     }
   };
+
+  const qtyLabel = editingHolding
+    ? editAction === 'buy'
+      ? '買入股數 / 數量'
+      : editAction === 'sell'
+        ? '賣出股數 / 數量'
+        : '持有股數 / 數量'
+    : newTxType === 'sell'
+      ? '賣出股數 / 數量'
+      : '買入股數 / 數量';
+
+  const priceLabel = editingHolding
+    ? editAction === 'buy'
+      ? `買入單價 (${currency})`
+      : editAction === 'sell'
+        ? `賣出單價 (${currency})`
+        : `單位成本價 (${currency})`
+    : newTxType === 'sell'
+      ? `賣出單價 (${currency})`
+      : `買入單價 / 成本 (${currency})`;
+
+  const dateLabel = editingHolding
+    ? editAction === 'edit'
+      ? '交易日期（同步上次交易）'
+      : editAction === 'buy'
+        ? '買入日期'
+        : '賣出日期'
+    : '交易日期';
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-[var(--bg-scrim)] backdrop-blur-xs">
@@ -224,10 +360,10 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
             )}
             <div className="min-w-0">
               <h3 className="text-[15px] md:text-[16px] font-semibold text-ink truncate">
-                {editingHolding ? `編輯持倉 · ${editingHolding.symbol}` : '新增資產標的與成本'}
+                {editingHolding ? `編輯持倉 · ${editingHolding.symbol}` : '新增資產標的與交易'}
               </h3>
               <p className="text-[11.5px] text-ink-subtle mt-0.5 truncate">
-                支援台股、美股、加密貨幣即時串接與 TradingView 頭像
+                支援台股、美股、加密貨幣即時串接與依日期重算圖表損益
               </p>
             </div>
           </div>
@@ -240,6 +376,89 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="p-5 md:p-6 space-y-4 overflow-y-auto">
+          {/* Action Type Selector */}
+          {editingHolding ? (
+            <div>
+              <label className="block text-[12px] text-ink-subtle mb-2">操作模式</label>
+              <div className="grid grid-cols-3 gap-2 p-1 rounded-xl bg-canvas border border-hairline">
+                {(
+                  [
+                    { id: 'edit', label: '修改持倉' },
+                    { id: 'buy', label: '買入' },
+                    { id: 'sell', label: '賣出' },
+                  ] as const
+                ).map((opt) => {
+                  const active = editAction === opt.id;
+                  const activeStyle =
+                    opt.id === 'buy'
+                      ? 'bg-[var(--market-up-bg)] text-[var(--market-up)] border border-[var(--market-up)]/35 font-medium'
+                      : opt.id === 'sell'
+                        ? 'bg-[var(--market-down-bg)] text-[var(--market-down)] border border-[var(--market-down)]/35 font-medium'
+                        : 'bg-accent text-white font-medium';
+                  return (
+                    <button
+                      type="button"
+                      key={opt.id}
+                      onClick={() => handleSwitchEditAction(opt.id)}
+                      className={`py-1.5 px-2.5 rounded-lg text-[12.5px] transition-colors cursor-pointer ${
+                        active ? activeStyle : 'text-ink-subtle hover:text-ink'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+              {editAction === 'edit' && (
+                <p className="text-[11px] text-ink-tertiary mt-1.5">
+                  直接修改數量不會新增買入或賣出紀錄，會依照上方「交易日期」同步更新並即時重算圖表。
+                </p>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[12px] text-ink-subtle mb-1.5">交易方向</label>
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-canvas border border-hairline">
+                  {(
+                    [
+                      { id: 'buy', label: '買入' },
+                      { id: 'sell', label: '賣出' },
+                    ] as const
+                  ).map((opt) => {
+                    const active = newTxType === opt.id;
+                    const activeCls =
+                      opt.id === 'buy'
+                        ? 'bg-accent text-white font-medium'
+                        : 'bg-[var(--market-down-bg)] text-[var(--market-down)] border border-[var(--market-down)]/35 font-medium';
+                    return (
+                      <button
+                        type="button"
+                        key={opt.id}
+                        onClick={() => setNewTxType(opt.id)}
+                        className={`py-1.5 rounded-lg text-[12.5px] transition-colors cursor-pointer ${
+                          active ? activeCls : 'text-ink-subtle hover:text-ink'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div>
+                <label className="block text-[12px] text-ink-subtle mb-1.5">交易日期</label>
+                <input
+                  type="date"
+                  required
+                  value={txDate}
+                  onChange={(e) => setTxDate(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-canvas border border-hairline focus:border-accent outline-none text-[13px] font-mono-num text-ink"
+                />
+              </div>
+            </div>
+          )}
+
           {!editingHolding && (
             <div>
               <label className="block text-[12px] text-ink-subtle mb-2">資產市場類別</label>
@@ -308,6 +527,13 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
               )}
             </div>
 
+            {existingForNewSell && (
+              <div className="mt-1.5 text-[11.5px] text-ink-subtle font-mono-num">
+                目前可賣出持倉：{formatQuantity(existingForNewSell.quantity)}（均價{' '}
+                {formatUnitPrice(existingForNewSell.avg_cost, existingForNewSell.quote_currency)}）
+              </div>
+            )}
+
             {searchResults.length > 0 && (
               <div className="mt-2 rounded-xl bg-canvas border border-hairline-strong divide-y divide-hairline max-h-48 overflow-y-auto">
                 {searchResults.map((item) => (
@@ -363,10 +589,11 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
               <label className="block text-[12px] text-ink-subtle mb-1.5">顯示名稱</label>
               <input
                 type="text"
+                disabled={!!editingHolding && editAction !== 'edit'}
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder="例如 台積電 / NVIDIA"
-                className="w-full px-3.5 py-2 rounded-xl bg-canvas border border-hairline focus:border-accent outline-none text-[13px] text-ink"
+                className="w-full px-3.5 py-2 rounded-xl bg-canvas border border-hairline focus:border-accent outline-none text-[13px] text-ink disabled:opacity-60"
               />
             </div>
             <div>
@@ -384,9 +611,33 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
             </div>
           </div>
 
+          {editingHolding && (
+            <div>
+              <label className="block text-[12px] text-ink-subtle mb-1.5">{dateLabel}</label>
+              <input
+                type="date"
+                required
+                value={txDate}
+                onChange={(e) => setTxDate(e.target.value)}
+                className="w-full px-3.5 py-2 rounded-xl bg-canvas border border-hairline focus:border-accent outline-none text-[13px] font-mono-num text-ink"
+              />
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[12px] text-ink-subtle mb-1.5">持有股數 / 數量</label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-[12px] text-ink-subtle">{qtyLabel}</label>
+                {editingHolding && editAction === 'sell' && (
+                  <button
+                    type="button"
+                    onClick={() => setQuantity(String(editingHolding.quantity))}
+                    className="text-[11px] text-accent hover:underline cursor-pointer"
+                  >
+                    全部 ({formatQuantity(editingHolding.quantity)})
+                  </button>
+                )}
+              </div>
               <input
                 type="number"
                 step="any"
@@ -399,7 +650,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
             </div>
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <label className="text-[12px] text-ink-subtle">單位成本價 ({currency})</label>
+                <label className="text-[12px] text-ink-subtle">{priceLabel}</label>
                 {livePreviewPrice !== null && (
                   <button
                     type="button"
@@ -422,7 +673,7 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
             </div>
           </div>
 
-          {categoryId === 'cash' && (
+          {categoryId === 'cash' && (!editingHolding || editAction === 'edit') && (
             <div>
               <label className="block text-[12px] text-ink-subtle mb-1.5">單位估值 (現金類預設為 1)</label>
               <input
@@ -449,36 +700,101 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
 
           {qtyNum > 0 && (
             <div className="p-3.5 rounded-xl bg-canvas border border-hairline flex items-center justify-between text-[12.5px]">
-              <div>
-                <div className="text-ink-subtle">投入總成本</div>
-                <div className="font-mono-num font-medium text-ink mt-0.5">
-                  {formatMoney(
-                    displayCurrency === 'TWD' && currency !== 'TWD' ? totalCost * fxRate : totalCost,
-                    displayCurrency === 'TWD' ? 'TWD' : currency,
-                  )}
-                </div>
-              </div>
-              {estMarketVal !== null && estPnl !== null && (
-                <div className="text-right">
-                  <div className="text-ink-subtle">即時市值 / 預估損益</div>
-                  <div className="font-mono-num mt-0.5">
-                    <span className="text-ink mr-2">
+              {editingHolding && editAction === 'buy' ? (
+                <>
+                  <div>
+                    <div className="text-ink-subtle">買入金額</div>
+                    <div className="font-mono-num font-medium text-ink mt-0.5">
                       {formatMoney(
-                        displayCurrency === 'TWD' && currency !== 'TWD' ? estMarketVal * fxRate : estMarketVal,
+                        displayCurrency === 'TWD' && currency !== 'TWD' ? totalCost * fxRate : totalCost,
                         displayCurrency === 'TWD' ? 'TWD' : currency,
                       )}
-                    </span>
-                    <span style={{ color: estPnl >= 0 ? 'var(--market-up)' : 'var(--market-down)' }}>
-                      (
-                      {formatMoney(
-                        displayCurrency === 'TWD' && currency !== 'TWD' ? estPnl * fxRate : estPnl,
-                        displayCurrency === 'TWD' ? 'TWD' : currency,
-                        { showSign: true },
-                      )}
-                      )
-                    </span>
+                    </div>
                   </div>
-                </div>
+                  <div className="text-right font-mono-num">
+                    <div className="text-ink-subtle">買入後持倉 / 新均價</div>
+                    <div className="mt-0.5 text-ink">
+                      {formatQuantity(editingHolding.quantity + qtyNum)} · 均價{' '}
+                      {formatUnitPrice(
+                        (editingHolding.quantity * editingHolding.avg_cost + totalCost) /
+                          (editingHolding.quantity + qtyNum),
+                        currency,
+                      )}
+                    </div>
+                  </div>
+                </>
+              ) : editingHolding && editAction === 'sell' ? (
+                <>
+                  <div>
+                    <div className="text-ink-subtle">賣出總額 / 剩餘股數</div>
+                    <div className="font-mono-num font-medium text-ink mt-0.5">
+                      {formatUnitPrice(totalCost, currency)} · 剩{' '}
+                      {formatQuantity(Math.max(0, editingHolding.quantity - qtyNum))}
+                    </div>
+                  </div>
+                  <div className="text-right font-mono-num">
+                    <div className="text-ink-subtle">預估已實現損益</div>
+                    {(() => {
+                      const realized = (costNum - editingHolding.avg_cost) * qtyNum;
+                      return (
+                        <div
+                          className="mt-0.5 font-medium"
+                          style={{
+                            color: realized >= 0 ? 'var(--market-up)' : 'var(--market-down)',
+                          }}
+                        >
+                          {formatMoney(
+                            displayCurrency === 'TWD' && currency !== 'TWD'
+                              ? realized * fxRate
+                              : realized,
+                            displayCurrency === 'TWD' ? 'TWD' : currency,
+                            { showSign: true },
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div>
+                    <div className="text-ink-subtle">
+                      {newTxType === 'sell' ? '賣出總額' : '投入總成本'}
+                    </div>
+                    <div className="font-mono-num font-medium text-ink mt-0.5">
+                      {formatMoney(
+                        displayCurrency === 'TWD' && currency !== 'TWD' ? totalCost * fxRate : totalCost,
+                        displayCurrency === 'TWD' ? 'TWD' : currency,
+                      )}
+                    </div>
+                  </div>
+                  {estMarketVal !== null && estPnl !== null && newTxType === 'buy' && (
+                    <div className="text-right">
+                      <div className="text-ink-subtle">即時市值 / 預估損益</div>
+                      <div className="font-mono-num mt-0.5">
+                        <span className="text-ink mr-2">
+                          {formatMoney(
+                            displayCurrency === 'TWD' && currency !== 'TWD'
+                              ? estMarketVal * fxRate
+                              : estMarketVal,
+                            displayCurrency === 'TWD' ? 'TWD' : currency,
+                          )}
+                        </span>
+                        <span
+                          style={{ color: estPnl >= 0 ? 'var(--market-up)' : 'var(--market-down)' }}
+                        >
+                          (
+                          {formatMoney(
+                            displayCurrency === 'TWD' && currency !== 'TWD' ? estPnl * fxRate : estPnl,
+                            displayCurrency === 'TWD' ? 'TWD' : currency,
+                            { showSign: true },
+                          )}
+                          )
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -502,7 +818,17 @@ export const AddAssetModal: React.FC<AddAssetModalProps> = ({
               disabled={saving}
               className="px-5 py-2 rounded-full bg-accent hover:bg-accent-hover text-white text-[13px] font-medium cursor-pointer disabled:opacity-50"
             >
-              {saving ? '儲存中...' : editingHolding ? '儲存變更' : '加入資產組合'}
+              {saving
+                ? '儲存中...'
+                : editingHolding
+                  ? editAction === 'buy'
+                    ? '確認買入加碼'
+                    : editAction === 'sell'
+                      ? '確認賣出減碼'
+                      : '儲存持倉修改'
+                  : newTxType === 'sell'
+                    ? '確認賣出'
+                    : '確認買入並加入'}
             </button>
           </div>
         </form>

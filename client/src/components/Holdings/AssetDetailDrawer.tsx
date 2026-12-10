@@ -29,6 +29,7 @@ import {
   formatUnitPrice,
 } from '../../utils/format';
 import { getChartTheme } from '../../utils/theme';
+import { getHoldingLastTxDate, getTodayDateStr } from '../../utils/portfolioTimeline';
 import { AssetAvatar } from '../Common/AssetAvatar';
 
 interface AssetDetailDrawerProps {
@@ -45,6 +46,7 @@ interface AssetDetailDrawerProps {
     quantity: number;
     unit_price: number;
     currency: CurrencyCode;
+    tx_date?: string;
     note: string;
   }) => Promise<void>;
 }
@@ -68,6 +70,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
   const [tradeMode, setTradeMode] = useState<'buy' | 'sell' | null>(null);
   const [tradeQty, setTradeQty] = useState('');
   const [tradePrice, setTradePrice] = useState('');
+  const [tradeDate, setTradeDate] = useState(() => getTodayDateStr());
   const [tradeNote, setTradeNote] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const { hideAmounts } = usePrivacy();
@@ -78,6 +81,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
     if (!holding) return;
     setTradeMode(null);
     setTradePrice(String(holding.livePrice));
+    setTradeDate(getTodayDateStr());
   }, [holding?.id]);
 
   useEffect(() => {
@@ -152,6 +156,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
         quantity: qty,
         unit_price: px,
         currency: holding.quote_currency,
+        tx_date: tradeDate,
         note: tradeNote || (tradeMode === 'buy' ? '加碼買入' : '減碼賣出'),
       });
       setTradeMode(null);
@@ -186,7 +191,8 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                 </span>
               </div>
               <div className="text-[11.5px] text-ink-subtle mt-0.5 truncate">
-                {holding.categoryName} · 來源 {holding.provider.toUpperCase()} ·{' '}
+                {holding.categoryName} · 來源 {holding.provider.toUpperCase()} · 上次交易{' '}
+                {getHoldingLastTxDate(holding, transactions)} ·{' '}
                 {formatRelativeTime(holding.quoteUpdatedAt)}
               </div>
             </div>
@@ -387,7 +393,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
 
             {tradeMode && (
               <form onSubmit={handleSubmitTrade} className="pt-2 border-t border-hairline space-y-3">
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
                     <label className="block text-[11px] text-ink-subtle mb-1">
                       {tradeMode === 'buy' ? '買入數量' : '賣出數量'}
@@ -412,6 +418,16 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                       required
                       value={tradePrice}
                       onChange={(e) => setTradePrice(e.target.value)}
+                      className="w-full px-3 py-1.5 rounded-lg bg-canvas border border-hairline focus:border-accent outline-none text-[13px] font-mono-num text-ink"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-ink-subtle mb-1">交易日期</label>
+                    <input
+                      type="date"
+                      required
+                      value={tradeDate}
+                      onChange={(e) => setTradeDate(e.target.value)}
                       className="w-full px-3 py-1.5 rounded-lg bg-canvas border border-hairline focus:border-accent outline-none text-[13px] font-mono-num text-ink"
                     />
                   </div>

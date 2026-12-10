@@ -182,11 +182,6 @@ export function App() {
     [enrichedHoldings, drawerHoldingId],
   );
 
-  const holdingSignature = useMemo(
-    () => enrichedHoldings.map((h) => `${h.id}:${h.quantity}`).join(','),
-    [enrichedHoldings],
-  );
-
   const handleDeleteHoldingWithUndo = useCallback(
     async (id: number) => {
       const removed = await deleteHolding(id);
@@ -301,10 +296,10 @@ export function App() {
                             colorScheme={settings.color_scheme}
                             runtimeMode={runtimeMode}
                             holdings={enrichedHoldings}
+                            transactions={transactions}
                             fxRate={fxRate}
                             liveNetWorth={summary.totalNetWorth}
                             liveCost={summary.totalCost}
-                            holdingSignature={holdingSignature}
                           />
                         </div>
                         <div className="lg:col-span-4">
@@ -376,10 +371,12 @@ export function App() {
                   {activeTab === 'analytics' && (
                     <AnalyticsView
                       holdings={enrichedHoldings}
+                      transactions={transactions}
                       summary={summary}
                       currency={settings.display_currency}
                       colorScheme={settings.color_scheme}
                       theme={settings.theme}
+                      fxRate={fxRate}
                     />
                   )}
 
@@ -439,12 +436,17 @@ export function App() {
           open={modalOpen}
           runtimeMode={runtimeMode}
           editingHolding={editingHolding}
+          holdings={enrichedHoldings}
+          transactions={transactions}
           categories={categories}
           fxRate={fxRate}
           displayCurrency={settings.display_currency}
           onClose={() => setModalOpen(false)}
           onSaveNew={addHolding}
           onSaveEdit={updateHolding}
+          onTradeHolding={async (payload) => {
+            await addTransaction(payload);
+          }}
         />
 
         <AccountSyncModal

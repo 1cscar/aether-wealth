@@ -14,6 +14,7 @@ import {
   TxType,
 } from '../types';
 import { makeQuoteKey } from '../utils/format';
+import { getTodayDateStr } from '../utils/portfolioTimeline';
 import { resolveTradingViewLogoClient } from '../utils/tradingviewLogo';
 
 const GIST_FILENAME = 'aetherwealth-sync-v1.json';
@@ -111,6 +112,7 @@ interface SyncHolding {
   manual_price: number | null;
   logo_url: string;
   notes: string;
+  last_tx_date?: string;
   created_at: string;
   updated_at: string;
   updated_at_ms: number;
@@ -710,6 +712,7 @@ export const cloudClient = {
         manual_price: h.manual_price,
         logo_url: h.logo_url,
         notes: h.notes,
+        last_tx_date: h.last_tx_date,
         created_at: h.created_at,
         updated_at: h.updated_at,
       };
@@ -764,10 +767,14 @@ export const cloudClient = {
     manual_price?: number | null;
     logo_url?: string;
     notes?: string;
+    tx_type?: 'buy' | 'sell';
+    tx_date?: string;
   }) {
     const snap = loadVault();
     const now = new Date().toISOString();
     const nowMs = Date.now();
+    const txType: 'buy' | 'sell' = input.tx_type === 'sell' ? 'sell' : 'buy';
+    const txDate = input.tx_date || getTodayDateStr();
     let sym = input.symbol.trim().toUpperCase();
     if (input.category_id === 'crypto' && !sym.endsWith('USDT')) sym = `${sym}USDT`;
     if (input.category_id === 'tw_stock') sym = sym.replace(/\.TWO?$/i, '');
@@ -782,6 +789,42 @@ export const cloudClient = {
       (h) => h.deleted_at_ms === 0 && h.category_id === input.category_id && h.symbol === sym,
     );
 
+    if (txType === 'sell') {
+      if (!existing || existing.quantity < input.quantity) {
+        throw new Error('持有數量不足或尚未建倉，無法賣出');
+      }
+      existing.quantity = Math.max(0, existing.quantity - input.quantity);
+      existing.display_name = input.display_name || existing.display_name;
+      if (!existing.last_tx_date || txDate >= existing.last_tx_date) {
+        existing.last_tx_date = txDate;
+      }
+      existing.updated_at = now;
+      existing.updated_at_ms = nowMs;
+
+      if (input.category_id !== 'cash') {
+        snap.transactions.push({
+          sync_id: uuid(),
+          holding_sync_id: existing.sync_id,
+          tx_type: 'sell',
+          symbol: sym,
+          category_id: input.category_id,
+          quantity: input.quantity,
+          unit_price: input.avg_cost,
+          fee: 0,
+          total_amount: input.quantity * input.avg_cost,
+          currency,
+          expense_category: null,
+          note: input.notes || '賣出減碼',
+          tx_date: txDate,
+          created_at: now,
+          updated_at_ms: nowMs,
+          deleted_at_ms: 0,
+        });
+      }
+      saveVault(snap);
+      return;
+    }
+
     let holdingSyncId: string;
     if (existing) {
       const newQty = existing.quantity + input.quantity;
@@ -792,6 +835,9 @@ export const cloudClient = {
       existing.quantity = newQty;
       existing.display_name = input.display_name || existing.display_name;
       if (resolvedLogo && !existing.logo_url) existing.logo_url = resolvedLogo;
+      if (!existing.last_tx_date || txDate >= existing.last_tx_date) {
+        existing.last_tx_date = txDate;
+      }
       existing.updated_at = now;
       existing.updated_at_ms = nowMs;
       holdingSyncId = existing.sync_id;
@@ -809,6 +855,7 @@ export const cloudClient = {
         manual_price: input.manual_price ?? null,
         logo_url: resolvedLogo,
         notes: input.notes || '',
+        last_tx_date: txDate,
         created_at: now,
         updated_at: now,
         updated_at_ms: nowMs,
@@ -830,7 +877,7 @@ export const cloudClient = {
         currency,
         expense_category: null,
         note: input.notes || (existing ? '加碼買入' : '初始建倉'),
-        tx_date: now.slice(0, 10),
+        tx_date: txDate,
         created_at: now,
         updated_at_ms: nowMs,
         deleted_at_ms: 0,
@@ -839,16 +886,72 @@ export const cloudClient = {
     saveVault(snap);
   },
 
-  updateHolding(symbol: string, categoryId: string, patch: Partial<Holding>) {
+  updateHolding(
+    symbol: string,
+    categoryId: string,
+    patch: Partial<Holding> & { tx_date?: string },
+  ) {
     const snap = loadVault();
     const target = snap.holdings.find(
       (h) => h.deleted_at_ms === 0 && h.category_id === categoryId && h.symbol === symbol,
     );
     if (!target) return;
-    Object.assign(target, patch, {
+
+    const nowMs = Date.now();
+    const prevQty = target.quantity;
+    const { tx_date: txDatePatch, ...holdingPatch } = patch;
+
+    Object.assign(target, holdingPatch, {
+      ...(txDatePatch ? { last_tx_date: txDatePatch } : {}),
       updated_at: new Date().toISOString(),
-      updated_at_ms: Date.now(),
+      updated_at_ms: nowMs,
     });
+
+    // Sync non-trade quantity/cost/date edit directly onto the last trade tx (without adding new buy/sell)
+    const symUpper = target.symbol.toUpperCase();
+    const matchingTxs = snap.transactions
+      .filter(
+        (t) =>
+          t.deleted_at_ms === 0 &&
+          (t.tx_type === 'buy' || t.tx_type === 'sell') &&
+          (t.holding_sync_id === target.sync_id ||
+            ((t.symbol || '').toUpperCase() === symUpper && t.category_id === target.category_id)),
+      )
+      .sort((a, b) => {
+        const cmp = (b.tx_date || '').localeCompare(a.tx_date || '');
+        return cmp !== 0 ? cmp : (b.updated_at_ms || 0) - (a.updated_at_ms || 0);
+      });
+
+    if (matchingTxs.length > 0) {
+      const latestTx = matchingTxs[0];
+      if (txDatePatch) {
+        latestTx.tx_date = txDatePatch;
+      }
+      if (patch.quantity !== undefined || patch.avg_cost !== undefined) {
+        const nextQty = target.quantity;
+        const nextCost = target.avg_cost;
+        if (matchingTxs.length === 1 && latestTx.tx_type === 'buy') {
+          latestTx.quantity = nextQty;
+          latestTx.unit_price = nextCost;
+          latestTx.total_amount = nextQty * nextCost + (latestTx.fee || 0);
+        } else if (nextQty !== prevQty) {
+          const deltaQty = nextQty - prevQty;
+          if (latestTx.tx_type === 'buy') {
+            latestTx.quantity = Math.max(0, latestTx.quantity + deltaQty);
+            latestTx.total_amount =
+              latestTx.quantity * latestTx.unit_price + (latestTx.fee || 0);
+          } else if (latestTx.tx_type === 'sell') {
+            latestTx.quantity = Math.max(0, latestTx.quantity - deltaQty);
+            latestTx.total_amount = Math.max(
+              0,
+              latestTx.quantity * latestTx.unit_price - (latestTx.fee || 0),
+            );
+          }
+        }
+      }
+      latestTx.updated_at_ms = nowMs;
+    }
+
     saveVault(snap);
   },
 
@@ -901,6 +1004,7 @@ export const cloudClient = {
         ? Number(input.total_amount)
         : qty * px + (input.tx_type === 'buy' ? fee : -fee);
 
+    const resolvedTxDate = input.tx_date || getTodayDateStr();
     let holdingSyncId: string | null = null;
     if (input.holdingSymbol && input.holdingCategoryId) {
       const h = snap.holdings.find(
@@ -912,9 +1016,15 @@ export const cloudClient = {
           const newQty = h.quantity + qty;
           h.avg_cost = newQty > 0 ? (h.quantity * h.avg_cost + qty * px + fee) / newQty : h.avg_cost;
           h.quantity = newQty;
+          if (!h.last_tx_date || resolvedTxDate >= h.last_tx_date) {
+            h.last_tx_date = resolvedTxDate;
+          }
           h.updated_at_ms = nowMs;
         } else if (input.tx_type === 'sell' && qty > 0) {
           h.quantity = Math.max(0, h.quantity - qty);
+          if (!h.last_tx_date || resolvedTxDate >= h.last_tx_date) {
+            h.last_tx_date = resolvedTxDate;
+          }
           h.updated_at_ms = nowMs;
         }
       }
@@ -933,7 +1043,7 @@ export const cloudClient = {
       currency: input.currency,
       expense_category: input.expense_category ?? null,
       note: input.note || '',
-      tx_date: input.tx_date || now.slice(0, 10),
+      tx_date: resolvedTxDate,
       created_at: now,
       updated_at_ms: nowMs,
       deleted_at_ms: 0,

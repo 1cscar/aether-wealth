@@ -11,24 +11,36 @@ import {
   YAxis,
 } from 'recharts';
 import { MASK_AMOUNT, MASK_SHORT, usePrivacy } from '../../contexts/PrivacyContext';
-import { ColorScheme, CurrencyCode, EnrichedHolding, PortfolioSummary, ThemeMode } from '../../types';
+import {
+  ColorScheme,
+  CurrencyCode,
+  EnrichedHolding,
+  PortfolioSummary,
+  ThemeMode,
+  Transaction,
+} from '../../types';
 import { formatMoney, formatPercent } from '../../utils/format';
+import { computeRealizedPnlByHolding } from '../../utils/portfolioTimeline';
 import { getChartTheme, getMarketColors, getNumFontFamily } from '../../utils/theme';
 
 interface AnalyticsViewProps {
   holdings: EnrichedHolding[];
+  transactions: Transaction[];
   summary: PortfolioSummary;
   currency: CurrencyCode;
   colorScheme: ColorScheme;
   theme: ThemeMode;
+  fxRate: number;
 }
 
 export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
   holdings,
+  transactions,
   summary,
   currency,
   colorScheme,
   theme,
+  fxRate,
 }) => {
   const { hideAmounts } = usePrivacy();
   const ct = getChartTheme(theme);
@@ -61,8 +73,65 @@ export const AnalyticsView: React.FC<AnalyticsViewProps> = ({
     .reduce((s, h) => s + h.marketValueDisplay, 0);
   const total = twdNative + usdNative || 1;
 
+  const realizedNativeMap = computeRealizedPnlByHolding(holdings, transactions);
+  const toDisplayAmt = (amt: number, quoteCur: CurrencyCode) => {
+    const norm = quoteCur === 'USDT' ? 'USD' : quoteCur;
+    const target = currency === 'USDT' ? 'USD' : currency;
+    if (norm === target) return amt;
+    return target === 'TWD' ? amt * fxRate : amt / fxRate;
+  };
+  const totalRealizedDisplay = holdings.reduce(
+    (s, h) => s + toDisplayAmt(realizedNativeMap[h.quoteKey] || 0, h.quote_currency),
+    0,
+  );
+  const hasRealized = Math.abs(totalRealizedDisplay) > 0.01;
+  const totalCombinedPnl = summary.totalUnrealizedPnl + totalRealizedDisplay;
+
   return (
     <div className="space-y-5 md:space-y-6">
+      {hasRealized && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+          <div className="surface-card p-4">
+            <div className="text-[11.5px] text-ink-subtle">未實現帳面損益 ({currency})</div>
+            <div
+              className="text-[20px] font-mono-num font-semibold mt-1"
+              style={{
+                color: summary.totalUnrealizedPnl >= 0 ? 'var(--market-up)' : 'var(--market-down)',
+              }}
+            >
+              {hideAmounts
+                ? MASK_AMOUNT
+                : formatMoney(summary.totalUnrealizedPnl, currency, { showSign: true })}
+            </div>
+          </div>
+          <div className="surface-card p-4">
+            <div className="text-[11.5px] text-ink-subtle">已實現賣出損益 ({currency})</div>
+            <div
+              className="text-[20px] font-mono-num font-semibold mt-1"
+              style={{
+                color: totalRealizedDisplay >= 0 ? 'var(--market-up)' : 'var(--market-down)',
+              }}
+            >
+              {hideAmounts
+                ? MASK_AMOUNT
+                : formatMoney(totalRealizedDisplay, currency, { showSign: true })}
+            </div>
+          </div>
+          <div className="surface-card p-4">
+            <div className="text-[11.5px] text-ink-subtle">合計總投資損益 ({currency})</div>
+            <div
+              className="text-[20px] font-mono-num font-semibold mt-1"
+              style={{
+                color: totalCombinedPnl >= 0 ? 'var(--market-up)' : 'var(--market-down)',
+              }}
+            >
+              {hideAmounts
+                ? MASK_AMOUNT
+                : formatMoney(totalCombinedPnl, currency, { showSign: true })}
+            </div>
+          </div>
+        </div>
+      )}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 md:gap-6">
         <div className="surface-card p-5 md:p-6">
           <h3 className="text-[15px] font-medium text-ink">各標的未實現損益 ({currency})</h3>

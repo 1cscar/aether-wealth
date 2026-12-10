@@ -26,6 +26,7 @@ export interface Holding {
   manual_price: number | null;
   logo_url: string;
   notes: string;
+  last_tx_date?: string;
   created_at: string;
   updated_at: string;
 }
@@ -222,6 +223,7 @@ export interface PortfolioHistoryPoint {
   label: string;
   value: number;
   cost: number;
+  realizedPnl?: number;
 }
 
 export interface HoldingDividendEstimate {

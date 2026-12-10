@@ -347,6 +347,8 @@ export function usePortfolio(
       manual_price?: number | null;
       logo_url?: string;
       notes?: string;
+      tx_type?: 'buy' | 'sell';
+      tx_date?: string;
     }) => {
       if (runtimeMode === 'cloud') {
         cloudClient.addHolding(payload);
@@ -369,7 +371,7 @@ export function usePortfolio(
   );
 
   const updateHolding = useCallback(
-    async (id: number, patch: Partial<Holding>) => {
+    async (id: number, patch: Partial<Holding> & { tx_date?: string }) => {
       if (runtimeMode === 'cloud') {
         const h = holdings.find((x) => x.id === id);
         if (h) {

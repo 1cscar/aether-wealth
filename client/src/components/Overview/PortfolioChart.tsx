@@ -4,7 +4,6 @@ import {
   Area,
   AreaChart,
   CartesianGrid,
-  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -20,9 +19,15 @@ import {
   PortfolioHistoryPoint,
   RuntimeMode,
   ThemeMode,
+  Transaction,
 } from '../../types';
 import { cloudClient } from '../../sync/cloudClient';
 import { formatMoney, formatPercent } from '../../utils/format';
+import {
+  buildHoldingPositionResolver,
+  getMatchingTradeTxs,
+  getTodayDateStr,
+} from '../../utils/portfolioTimeline';
 import { getChartTheme, getMarketColors, getNumFontFamily } from '../../utils/theme';
 import { SPRING_SNAPPY, SpotlightCard } from '../Motion/MotionPrimitives';
 
@@ -32,10 +37,10 @@ interface PortfolioChartProps {
   colorScheme: ColorScheme;
   runtimeMode: RuntimeMode;
   holdings: EnrichedHolding[];
+  transactions: Transaction[];
   fxRate: number;
   liveNetWorth: number;
   liveCost: number;
-  holdingSignature: string;
 }
 
 const RANGES: Array<{ id: HistoryRange; label: string }> = [
@@ -56,6 +61,19 @@ function toDateKey(ts: number, range: HistoryRange): string {
   return `${y}-${m}-${day}`;
 }
 
+function getRangeCutoffKey(range: HistoryRange): string {
+  if (range === 'ALL') return '0000-00';
+  const daysMap: Record<Exclude<HistoryRange, 'ALL'>, number> = {
+    '1D': 2,
+    '1W': 10,
+    '1M': 35,
+    '3M': 95,
+    '1Y': 370,
+  };
+  const d = new Date(Date.now() - daysMap[range] * 86400_000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 function formatKeyLabel(key: string, ts: number, range: HistoryRange): string {
   if (range === '1D') {
     const d = new Date(ts);
@@ -74,202 +92,54 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
   colorScheme,
   runtimeMode,
   holdings,
+  transactions,
   fxRate,
   liveNetWorth,
   liveCost,
-  holdingSignature,
 }) => {
   const [range, setRange] = useState<HistoryRange>('1M');
-  const [points, setPoints] = useState<PortfolioHistoryPoint[]>([]);
+  const [rawHistories, setRawHistories] = useState<Record<string, HistoricalPoint[]>>({});
+  const [serverPoints, setServerPoints] = useState<PortfolioHistoryPoint[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const { hideAmounts } = usePrivacy();
   const ct = getChartTheme(theme);
   const mc = getMarketColors(theme, colorScheme);
   const numFont = getNumFontFamily();
 
+  const symbolSignature = useMemo(
+    () =>
+      holdings
+        .filter((h) => h.category_id !== 'cash')
+        .map((h) => `${h.category_id}:${h.symbol}`)
+        .sort()
+        .join(','),
+    [holdings],
+  );
+
+  // Fetch raw market price histories ONLY when range or symbol list changes (edits recalculate synchronously in 0ms)
   useEffect(() => {
     let cancelled = false;
     if (runtimeMode === 'cloud') {
-      if (holdings.length === 0) {
-        setPoints([]);
+      const tradable = holdings.filter((h) => h.category_id !== 'cash');
+      if (tradable.length === 0) {
+        setRawHistories({});
         setLoading(false);
         return;
       }
-
       setLoading(true);
-      const toDisplayVal = (amt: number, quoteCurrency: CurrencyCode) => {
-        const normQuote = quoteCurrency === 'USDT' ? 'USD' : quoteCurrency;
-        if (currency === normQuote) return amt;
-        return currency === 'TWD' ? amt * fxRate : amt / fxRate;
-      };
-
       Promise.all(
-        holdings.map(async (h) => {
-          if (h.category_id === 'cash') {
-            return { holding: h, pts: [] as HistoricalPoint[] };
-          }
-          const pts = await cloudClient.fetchAssetHistoryCloud(h.symbol, h.category_id, range);
-          return { holding: h, pts };
-        }),
+        tradable.map(async (h) => ({
+          quoteKey: h.quoteKey,
+          pts: await cloudClient.fetchAssetHistoryCloud(h.symbol, h.category_id, range),
+        })),
       )
-        .then((histories) => {
+        .then((items) => {
           if (cancelled) return;
-          const nonEmpty = histories.filter((x) => x.pts.length > 0);
-          const costRounded = Math.round(liveCost * 100) / 100;
-
-          if (nonEmpty.length === 0) {
-            const now = Date.now();
-            const prevTotal = holdings.reduce((sum, h) => {
-              const px = h.category_id === 'cash' ? (h.manual_price ?? 1) : (h.prevClose || h.livePrice);
-              return sum + toDisplayVal(h.quantity * px, h.quote_currency);
-            }, 0);
-            setPoints([
-              { time: now - 3600_000, label: '稍早', value: Math.round(prevTotal * 100) / 100, cost: costRounded },
-              { time: now, label: '現在', value: Math.round(liveNetWorth * 100) / 100, cost: costRounded },
-            ]);
-            setLoading(false);
-            return;
+          const map: Record<string, HistoricalPoint[]> = {};
+          for (const item of items) {
+            map[item.quoteKey] = item.pts;
           }
-
-          if (range === '1D') {
-            // Bucket intraday points into 15-min intervals over the union of active session points
-            const bucketSet = new Set<number>();
-            const perHoldingSeries = histories.map(({ holding, pts }) => {
-              const sorted = [...pts].sort((a, b) => a.time - b.time);
-              const byBucket = new Map<number, number>();
-              for (const p of sorted) {
-                const b = Math.floor(p.time / 900_000) * 900_000;
-                byBucket.set(b, p.close);
-                bucketSet.add(b);
-              }
-              const bucketEntries = Array.from(byBucket.entries()).sort((a, b) => a[0] - b[0]);
-              return { holding, bucketEntries };
-            });
-
-            const sortedBuckets = Array.from(bucketSet).sort((a, b) => a - b);
-            const curve: PortfolioHistoryPoint[] = [];
-
-            if (sortedBuckets.length > 0) {
-              // Anchor start of 1D curve at prevClose (true 1D baseline before intraday movement)
-              const prevCloseNetWorth = holdings.reduce((sum, h) => {
-                const px =
-                  h.category_id === 'cash'
-                    ? (h.manual_price ?? 1)
-                    : h.prevClose > 0
-                      ? h.prevClose
-                      : h.livePrice;
-                return sum + toDisplayVal(h.quantity * px, h.quote_currency);
-              }, 0);
-              curve.push({
-                time: sortedBuckets[0] - 900_000,
-                label: '昨收',
-                value: Math.round(prevCloseNetWorth * 100) / 100,
-                cost: costRounded,
-              });
-            }
-
-            for (const b of sortedBuckets) {
-              let totalVal = 0;
-              for (const { holding, bucketEntries } of perHoldingSeries) {
-                if (holding.category_id === 'cash') {
-                  totalVal += toDisplayVal(
-                    holding.quantity * (holding.manual_price ?? 1),
-                    holding.quote_currency,
-                  );
-                  continue;
-                }
-                let chosen =
-                  holding.prevClose > 0
-                    ? holding.prevClose
-                    : bucketEntries[0]?.[1] ?? holding.livePrice;
-                for (let i = 0; i < bucketEntries.length; i += 1) {
-                  if (bucketEntries[i][0] <= b) chosen = bucketEntries[i][1];
-                  else break;
-                }
-                totalVal += toDisplayVal(holding.quantity * chosen, holding.quote_currency);
-              }
-              curve.push({
-                time: b,
-                label: formatKeyLabel('', b, '1D'),
-                value: Math.round(totalVal * 100) / 100,
-                cost: costRounded,
-              });
-            }
-
-            if (curve.length > 0) {
-              curve[curve.length - 1] = {
-                ...curve[curve.length - 1],
-                label: '即時',
-                value: Math.round(liveNetWorth * 100) / 100,
-                cost: costRounded,
-              };
-            }
-            setPoints(curve);
-            setLoading(false);
-            return;
-          }
-
-          // Multi-day ranges (1W, 1M, 3M, 1Y, ALL): align all holdings on shared sorted date/month keys
-          const dateToTs = new Map<string, number>();
-          const perHoldingDates = histories.map(({ holding, pts }) => {
-            const sorted = [...pts].sort((a, b) => a.time - b.time);
-            const map = new Map<string, number>();
-            for (const p of sorted) {
-              const key = toDateKey(p.time, range);
-              map.set(key, p.close);
-              const existingTs = dateToTs.get(key) ?? 0;
-              if (p.time > existingTs) dateToTs.set(key, p.time);
-            }
-            const ordered = Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0]));
-            return { holding, ordered };
-          });
-
-          let allKeys = Array.from(dateToTs.keys()).sort();
-          if (range === '1W' && allKeys.length > 8) allKeys = allKeys.slice(-8);
-          else if (range === '1M' && allKeys.length > 26) allKeys = allKeys.slice(-26);
-          else if (range === '3M' && allKeys.length > 70) allKeys = allKeys.slice(-70);
-
-          const curve: PortfolioHistoryPoint[] = allKeys.map((key) => {
-            let totalVal = 0;
-            for (const { holding, ordered } of perHoldingDates) {
-              if (holding.category_id === 'cash') {
-                totalVal += toDisplayVal(
-                  holding.quantity * (holding.manual_price ?? 1),
-                  holding.quote_currency,
-                );
-                continue;
-              }
-              if (ordered.length === 0) {
-                totalVal += toDisplayVal(
-                  holding.quantity * (holding.manual_price ?? holding.livePrice ?? holding.avg_cost),
-                  holding.quote_currency,
-                );
-                continue;
-              }
-              let chosen = ordered[0][1];
-              for (let i = 0; i < ordered.length; i += 1) {
-                if (ordered[i][0] <= key) chosen = ordered[i][1];
-                else break;
-              }
-              totalVal += toDisplayVal(holding.quantity * chosen, holding.quote_currency);
-            }
-            const ts = dateToTs.get(key) || Date.now();
-            return {
-              time: ts,
-              label: formatKeyLabel(key, ts, range),
-              value: Math.round(totalVal * 100) / 100,
-              cost: costRounded,
-            };
-          });
-
-          if (curve.length > 0) {
-            curve[curve.length - 1] = {
-              ...curve[curve.length - 1],
-              value: Math.round(liveNetWorth * 100) / 100,
-              cost: costRounded,
-            };
-          }
-          setPoints(curve);
+          setRawHistories(map);
           setLoading(false);
         })
         .catch(() => {
@@ -286,7 +156,7 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
       .then((r) => r.json())
       .then((d) => {
         if (!cancelled) {
-          setPoints(d.points || []);
+          setServerPoints(d.points || []);
           setLoading(false);
         }
       })
@@ -296,38 +166,293 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [range, currency, holdingSignature, runtimeMode, fxRate]);
+  }, [range, symbolSignature, runtimeMode, currency]);
 
   const displayPoints = useMemo(() => {
-    if (points.length === 0) return [];
-    const copy = [...points];
-    copy[copy.length - 1] = {
-      ...copy[copy.length - 1],
-      value: Math.round(liveNetWorth * 100) / 100,
-      cost: Math.round(liveCost * 100) / 100,
-    };
-    return copy;
-  }, [points, liveNetWorth, liveCost]);
+    if (runtimeMode !== 'cloud') {
+      if (serverPoints.length === 0) return [];
+      const copy = [...serverPoints];
+      copy[copy.length - 1] = {
+        ...copy[copy.length - 1],
+        value: Math.round(liveNetWorth * 100) / 100,
+        cost: Math.round(liveCost * 100) / 100,
+      };
+      return copy;
+    }
 
-  const rangeStartVal =
-    range === 'ALL'
-      ? liveCost
-      : displayPoints.length > 0
-        ? displayPoints[0].value
-        : liveNetWorth;
-  const rangeEndVal =
-    displayPoints.length > 0 ? displayPoints[displayPoints.length - 1].value : liveNetWorth;
-  const rangeDelta = rangeEndVal - rangeStartVal;
-  const rangePct = rangeStartVal > 0 ? (rangeDelta / rangeStartVal) * 100 : 0;
+    if (holdings.length === 0) return [];
+
+    const toDisplayVal = (amt: number, quoteCurrency: CurrencyCode) => {
+      const normQuote = quoteCurrency === 'USDT' ? 'USD' : quoteCurrency;
+      if (currency === normQuote) return amt;
+      return currency === 'TWD' ? amt * fxRate : amt / fxRate;
+    };
+
+    const todayKey = getTodayDateStr();
+    const costRounded = Math.round(liveCost * 100) / 100;
+    const netRounded = Math.round(liveNetWorth * 100) / 100;
+
+    const resolvers = holdings.map((h) => ({
+      holding: h,
+      resolveAt: buildHoldingPositionResolver(h, transactions),
+      pts: rawHistories[h.quoteKey] || [],
+    }));
+
+    const totalRealizedNow = resolvers.reduce(
+      (s, r) => s + toDisplayVal(r.resolveAt(todayKey).realizedPnlNative, r.holding.quote_currency),
+      0,
+    );
+    const realizedNowRounded = Math.round(totalRealizedNow * 100) / 100;
+
+    const anyHistory = resolvers.some((r) => r.pts.length > 0);
+    if (!anyHistory) {
+      const now = Date.now();
+      const prevTotal = holdings.reduce((sum, h) => {
+        const px =
+          h.category_id === 'cash' ? (h.manual_price ?? 1) : (h.prevClose || h.livePrice);
+        return sum + toDisplayVal(h.quantity * px, h.quote_currency);
+      }, 0);
+      return [
+        {
+          time: now - 3600_000,
+          label: '稍早',
+          value: Math.round(prevTotal * 100) / 100,
+          cost: costRounded,
+          realizedPnl: realizedNowRounded,
+        },
+        {
+          time: now,
+          label: '現在',
+          value: netRounded,
+          cost: costRounded,
+          realizedPnl: realizedNowRounded,
+        },
+      ];
+    }
+
+    if (range === '1D') {
+      const bucketSet = new Set<number>();
+      const perHoldingSeries = resolvers.map(({ holding, pts }) => {
+        const sorted = [...pts].sort((a, b) => a.time - b.time);
+        const byBucket = new Map<number, number>();
+        for (const p of sorted) {
+          const b = Math.floor(p.time / 900_000) * 900_000;
+          byBucket.set(b, p.close);
+          bucketSet.add(b);
+        }
+        return {
+          holding,
+          bucketEntries: Array.from(byBucket.entries()).sort((a, b) => a[0] - b[0]),
+        };
+      });
+
+      const sortedBuckets = Array.from(bucketSet).sort((a, b) => a - b);
+      const curve: PortfolioHistoryPoint[] = [];
+
+      if (sortedBuckets.length > 0) {
+        const prevCloseNetWorth = holdings.reduce((sum, h) => {
+          const px =
+            h.category_id === 'cash'
+              ? (h.manual_price ?? 1)
+              : h.prevClose > 0
+                ? h.prevClose
+                : h.livePrice;
+          return sum + toDisplayVal(h.quantity * px, h.quote_currency);
+        }, 0);
+        curve.push({
+          time: sortedBuckets[0] - 900_000,
+          label: '昨收',
+          value: Math.round(prevCloseNetWorth * 100) / 100,
+          cost: costRounded,
+          realizedPnl: realizedNowRounded,
+        });
+      }
+
+      for (const b of sortedBuckets) {
+        let totalVal = 0;
+        for (const { holding, bucketEntries } of perHoldingSeries) {
+          if (holding.category_id === 'cash') {
+            totalVal += toDisplayVal(
+              holding.quantity * (holding.manual_price ?? 1),
+              holding.quote_currency,
+            );
+            continue;
+          }
+          let chosen =
+            holding.prevClose > 0
+              ? holding.prevClose
+              : bucketEntries[0]?.[1] ?? holding.livePrice;
+          for (let i = 0; i < bucketEntries.length; i += 1) {
+            if (bucketEntries[i][0] <= b) chosen = bucketEntries[i][1];
+            else break;
+          }
+          totalVal += toDisplayVal(holding.quantity * chosen, holding.quote_currency);
+        }
+        curve.push({
+          time: b,
+          label: formatKeyLabel('', b, '1D'),
+          value: Math.round(totalVal * 100) / 100,
+          cost: costRounded,
+          realizedPnl: realizedNowRounded,
+        });
+      }
+
+      if (curve.length > 0) {
+        curve[curve.length - 1] = {
+          ...curve[curve.length - 1],
+          label: '即時',
+          value: netRounded,
+          cost: costRounded,
+          realizedPnl: realizedNowRounded,
+        };
+      }
+      return curve;
+    }
+
+    // Multi-day ranges (1W, 1M, 3M, 1Y, ALL): combine market price history with exact date-stepped positions
+    const dateToTs = new Map<string, number>();
+    const cutoffKey = getRangeCutoffKey(range);
+    const todayMonthKey = toDateKey(Date.now(), 'ALL');
+
+    const perHoldingDates = resolvers.map(({ holding, resolveAt, pts }) => {
+      const sorted = [...pts].sort((a, b) => a.time - b.time);
+      const map = new Map<string, number>();
+      for (const p of sorted) {
+        const key = toDateKey(p.time, range);
+        map.set(key, p.close);
+        const existingTs = dateToTs.get(key) ?? 0;
+        if (p.time > existingTs) dateToTs.set(key, p.time);
+      }
+
+      // Include trade dates within the visible range so quantity/date edits show crisp transitions
+      for (const tx of getMatchingTradeTxs(holding, transactions)) {
+        if (!tx.tx_date) continue;
+        const txKey = range === 'ALL' ? tx.tx_date.slice(0, 7) : tx.tx_date;
+        const cmpCutoff = range === 'ALL' ? '0000-00' : cutoffKey;
+        if (txKey >= cmpCutoff && tx.tx_date <= todayKey && !dateToTs.has(txKey)) {
+          dateToTs.set(txKey, new Date(`${tx.tx_date}T12:00:00`).getTime());
+        }
+      }
+      if (holding.last_tx_date) {
+        const lKey = range === 'ALL' ? holding.last_tx_date.slice(0, 7) : holding.last_tx_date;
+        const cmpCutoff = range === 'ALL' ? '0000-00' : cutoffKey;
+        if (lKey >= cmpCutoff && holding.last_tx_date <= todayKey && !dateToTs.has(lKey)) {
+          dateToTs.set(lKey, new Date(`${holding.last_tx_date}T12:00:00`).getTime());
+        }
+      }
+
+      return {
+        holding,
+        resolveAt,
+        ordered: Array.from(map.entries()).sort((a, b) => a[0].localeCompare(b[0])),
+      };
+    });
+
+    const todayBucketKey = range === 'ALL' ? todayMonthKey : todayKey;
+    if (!dateToTs.has(todayBucketKey)) {
+      dateToTs.set(todayBucketKey, Date.now());
+    }
+
+    let allKeys = Array.from(dateToTs.keys()).sort();
+    if (range === '1W' && allKeys.length > 9) allKeys = allKeys.slice(-9);
+    else if (range === '1M' && allKeys.length > 30) allKeys = allKeys.slice(-30);
+    else if (range === '3M' && allKeys.length > 75) allKeys = allKeys.slice(-75);
+
+    const curve: PortfolioHistoryPoint[] = allKeys.map((key) => {
+      const evalDateKey =
+        range === 'ALL'
+          ? key === todayMonthKey
+            ? todayKey
+            : `${key}-31`
+          : key;
+
+      let totalVal = 0;
+      let totalCostAtDate = 0;
+      let totalRealizedAtDate = 0;
+
+      for (const { holding, resolveAt, ordered } of perHoldingDates) {
+        const snap = resolveAt(evalDateKey);
+        totalRealizedAtDate += toDisplayVal(snap.realizedPnlNative, holding.quote_currency);
+        if (snap.quantity <= 0) continue;
+
+        totalCostAtDate += toDisplayVal(snap.costNative, holding.quote_currency);
+
+        if (holding.category_id === 'cash') {
+          totalVal += toDisplayVal(
+            snap.quantity * (holding.manual_price ?? 1),
+            holding.quote_currency,
+          );
+          continue;
+        }
+
+        let chosen =
+          ordered.length > 0
+            ? ordered[0][1]
+            : (holding.manual_price ?? holding.livePrice ?? holding.avg_cost);
+        for (let i = 0; i < ordered.length; i += 1) {
+          if (ordered[i][0] <= key) chosen = ordered[i][1];
+          else break;
+        }
+        totalVal += toDisplayVal(snap.quantity * chosen, holding.quote_currency);
+      }
+
+      const ts = dateToTs.get(key) || Date.now();
+      return {
+        time: ts,
+        label: formatKeyLabel(key, ts, range),
+        value: Math.round(totalVal * 100) / 100,
+        cost: Math.round(totalCostAtDate * 100) / 100,
+        realizedPnl: Math.round(totalRealizedAtDate * 100) / 100,
+      };
+    });
+
+    if (curve.length > 0) {
+      curve[curve.length - 1] = {
+        ...curve[curve.length - 1],
+        value: netRounded,
+        cost: costRounded,
+        realizedPnl: realizedNowRounded,
+      };
+    }
+    return curve;
+  }, [rawHistories, serverPoints, holdings, transactions, range, currency, fxRate, liveNetWorth, liveCost, runtimeMode]);
+
+  const totalPnlAt = (pt: PortfolioHistoryPoint) =>
+    pt.value - pt.cost + (pt.realizedPnl || 0);
+
+  const firstPt = displayPoints[0];
+  const lastPt = displayPoints[displayPoints.length - 1];
+
+  const rangeDelta = useMemo(() => {
+    if (!firstPt || !lastPt) return liveNetWorth - liveCost;
+    if (range === 'ALL') return totalPnlAt(lastPt);
+    return totalPnlAt(lastPt) - totalPnlAt(firstPt);
+  }, [firstPt, lastPt, range, liveNetWorth, liveCost]);
+
+  const rangePct = useMemo(() => {
+    if (!firstPt || !lastPt) return liveCost > 0 ? ((liveNetWorth - liveCost) / liveCost) * 100 : 0;
+    const base =
+      range === 'ALL'
+        ? lastPt.cost > 0
+          ? lastPt.cost
+          : Math.max(firstPt.cost, 0)
+        : firstPt.value > 0
+          ? firstPt.value
+          : lastPt.cost;
+    return base > 0 ? (rangeDelta / base) * 100 : 0;
+  }, [firstPt, lastPt, range, rangeDelta, liveNetWorth, liveCost]);
+
   const isRangeUp = rangeDelta >= 0;
   const lineColor = isRangeUp ? mc.up : mc.down;
 
-  const minVal = displayPoints.length
-    ? Math.min(...displayPoints.map((p) => Math.min(p.value, p.cost))) * 0.985
+  const rawMin = displayPoints.length
+    ? Math.min(...displayPoints.map((p) => Math.min(p.value, p.cost)))
     : 0;
-  const maxVal = displayPoints.length
-    ? Math.max(...displayPoints.map((p) => Math.max(p.value, p.cost))) * 1.015
+  const rawMax = displayPoints.length
+    ? Math.max(...displayPoints.map((p) => Math.max(p.value, p.cost)))
     : 100;
+  const minVal = rawMin === rawMax ? Math.max(0, rawMin * 0.96 - 1) : rawMin * 0.985;
+  const maxVal = rawMin === rawMax ? rawMax * 1.04 + 1 : rawMax * 1.015;
 
   return (
     <SpotlightCard className="p-5 md:p-6 flex flex-col">
@@ -354,7 +479,7 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
             )}
           </div>
           <p className="text-[12px] text-ink-subtle mt-1">
-            實線為歷史整合市值，虛線為總投入成本基準
+            實線為依交易日期計算之歷史市值，虛線為對應日期投入成本基準
           </p>
         </div>
 
@@ -433,6 +558,7 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
                   const vsCost = pt.value - pt.cost;
                   const vsCostPct = pt.cost > 0 ? (vsCost / pt.cost) * 100 : 0;
                   const upCost = vsCost >= 0;
+                  const realized = pt.realizedPnl || 0;
                   return (
                     <div
                       style={{
@@ -454,13 +580,13 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-4">
-                          <span className="text-ink-subtle">投入成本</span>
+                          <span className="text-ink-subtle">當日投入成本</span>
                           <span className="text-ink-muted">
                             {hideAmounts ? MASK_AMOUNT : formatMoney(pt.cost, currency)}
                           </span>
                         </div>
                         <div className="flex items-center justify-between gap-4 pt-1 border-t border-hairline">
-                          <span className="text-ink-subtle">相對成本</span>
+                          <span className="text-ink-subtle">未實現損益</span>
                           <span
                             className="font-medium"
                             style={{ color: upCost ? 'var(--market-up)' : 'var(--market-down)' }}
@@ -471,16 +597,34 @@ export const PortfolioChart: React.FC<PortfolioChartProps> = ({
                             ({formatPercent(vsCostPct)})
                           </span>
                         </div>
+                        {Math.abs(realized) > 0.01 && (
+                          <div className="flex items-center justify-between gap-4">
+                            <span className="text-ink-subtle">累計已實現損益</span>
+                            <span
+                              className="font-medium"
+                              style={{
+                                color: realized >= 0 ? 'var(--market-up)' : 'var(--market-down)',
+                              }}
+                            >
+                              {hideAmounts
+                                ? MASK_AMOUNT
+                                : formatMoney(realized, currency, { showSign: true })}
+                            </span>
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
                 }}
               />
-              <ReferenceLine
-                y={liveCost}
+              <Area
+                type="stepAfter"
+                dataKey="cost"
                 stroke={ct.refLine}
+                strokeWidth={1.5}
                 strokeDasharray="4 4"
-                ifOverflow="extendDomain"
+                fill="none"
+                isAnimationActive={false}
               />
               <Area
                 type="monotone"

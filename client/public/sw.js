@@ -1,4 +1,4 @@
-const CACHE_NAME = 'towa-shell-v8';
+const CACHE_NAME = 'towa-shell-v9';
 const SHELL_ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png', './icon.svg'];
 
 self.addEventListener('install', (event) => {
