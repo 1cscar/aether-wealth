@@ -66,9 +66,10 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <>
       <header
-        className="sticky top-0 z-30 h-14 md:h-16 px-3.5 md:px-7 border-b border-hairline backdrop-blur-md flex items-center justify-between gap-2 pt-[env(safe-area-inset-top)]"
+        className="sticky top-0 z-30 border-b border-hairline backdrop-blur-md pt-[env(safe-area-inset-top)]"
         style={{ backgroundColor: 'var(--bg-header)' }}
       >
+        <div className="h-14 md:h-16 px-3.5 md:px-7 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <h1 className="text-[15px] md:text-[18px] font-semibold tracking-[-0.02em] text-ink truncate">
             {TAB_TITLES[activeTab]}
@@ -160,21 +161,23 @@ export const TopBar: React.FC<TopBarProps> = ({
           </div>
 
           {/* Color Scheme Toggle with Icon Morphing + Expanding Button */}
-          <ExpandingButton
-            onClick={() => toggleColorScheme(settings.color_scheme === 'us' ? 'tw' : 'us')}
-            title="切換漲跌顏色慣例"
-            label={settings.color_scheme === 'us' ? '綠漲紅跌' : '紅漲綠跌'}
-            className="hidden sm:inline-flex p-2 md:px-2.5 md:py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-[12px] text-ink-muted hover:text-ink cursor-pointer"
-            icon={
-              <motion.span
-                animate={{ rotate: settings.color_scheme === 'us' ? 0 : 180 }}
-                transition={SPRING_SNAPPY}
-                className="inline-flex"
-              >
-                <RefreshCw className="w-3.5 h-3.5 text-ink-subtle" />
-              </motion.span>
-            }
-          />
+          <div className="hidden sm:inline-flex">
+            <ExpandingButton
+              onClick={() => toggleColorScheme(settings.color_scheme === 'us' ? 'tw' : 'us')}
+              title="切換漲跌顏色慣例"
+              label={settings.color_scheme === 'us' ? '綠漲紅跌' : '紅漲綠跌'}
+              className="p-2 md:px-2.5 md:py-1.5 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-[12px] text-ink-muted hover:text-ink cursor-pointer"
+              icon={
+                <motion.span
+                  animate={{ rotate: settings.color_scheme === 'us' ? 0 : 180 }}
+                  transition={SPRING_SNAPPY}
+                  className="inline-flex"
+                >
+                  <RefreshCw className="w-3.5 h-3.5 text-ink-subtle" />
+                </motion.span>
+              }
+            />
+          </div>
 
           {/* Optional GitHub Account / Sync Shortcut */}
           <motion.button
@@ -212,11 +215,12 @@ export const TopBar: React.FC<TopBarProps> = ({
           {/* Primary CTA: Magnetic Button + Button Press */}
           <MagneticButton
             onClick={onOpenAddModal}
-            className="flex items-center gap-1 px-3 py-1.5 md:px-3.5 md:py-2 rounded-full bg-accent hover:bg-accent-hover text-white text-[12.5px] md:text-[13px] font-medium transition-colors cursor-pointer shadow-[0_0_20px_rgba(94,106,210,0.22)]"
+            className="flex items-center gap-1 px-3 py-1.5 md:px-3.5 md:py-2 rounded-full bg-accent hover:bg-accent-hover text-white text-[12.5px] md:text-[13px] font-medium transition-colors cursor-pointer shadow-[0_0_20px_rgba(50,100,255,0.28)]"
           >
             <Plus className="w-4 h-4" />
             <span className="hidden sm:inline">新增資產</span>
           </MagneticButton>
+        </div>
         </div>
       </header>
 

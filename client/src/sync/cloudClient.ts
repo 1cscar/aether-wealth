@@ -178,7 +178,7 @@ function defaultSnapshot(): SyncSnapshot {
     syncedAt: 0,
     fxRate: 32.5,
     categories: [
-      { id: 'tw_stock', name: '台股', quote_provider: 'twse', default_currency: 'TWD', color: '#5e6ad2', is_enabled: 1, sort_order: 1, sync_id: 'cat:tw_stock', updated_at_ms: nowMs, deleted_at_ms: 0 },
+      { id: 'tw_stock', name: '台股', quote_provider: 'twse', default_currency: 'TWD', color: '#3264ff', is_enabled: 1, sort_order: 1, sync_id: 'cat:tw_stock', updated_at_ms: nowMs, deleted_at_ms: 0 },
       { id: 'us_stock', name: '美股', quote_provider: 'yahoo', default_currency: 'USD', color: '#38bdf8', is_enabled: 1, sort_order: 2, sync_id: 'cat:us_stock', updated_at_ms: nowMs, deleted_at_ms: 0 },
       { id: 'crypto', name: '加密貨幣', quote_provider: 'binance', default_currency: 'USDT', color: '#a78bfa', is_enabled: 1, sort_order: 3, sync_id: 'cat:crypto', updated_at_ms: nowMs, deleted_at_ms: 0 },
       { id: 'cash', name: '現金與其他', quote_provider: 'manual', default_currency: 'TWD', color: '#949ba8', is_enabled: 1, sort_order: 4, sync_id: 'cat:cash', updated_at_ms: nowMs, deleted_at_ms: 0 },
@@ -200,7 +200,14 @@ function loadVault(): SyncSnapshot {
     const raw = localStorage.getItem(VAULT_KEY) || localStorage.getItem(`${VAULT_KEY}:default`);
     if (!raw) return defaultSnapshot();
     const parsed = JSON.parse(raw) as SyncSnapshot;
-    if (parsed && parsed.schemaVersion === 1) return parsed;
+    if (parsed && parsed.schemaVersion === 1) {
+      for (const c of parsed.categories || []) {
+        if (c.color && c.color.toLowerCase() === '#5e6ad2') {
+          c.color = '#3264ff';
+        }
+      }
+      return parsed;
+    }
   } catch {
     // ignore parse failure
   }

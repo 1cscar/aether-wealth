@@ -223,7 +223,7 @@ export function usePortfolio(
         ...h,
         quoteKey: key,
         categoryName: cat?.name || h.category_id,
-        categoryColor: cat?.color || '#5e6ad2',
+        categoryColor: cat?.color || '#3264ff',
         livePrice,
         prevClose,
         dayChangePercent,

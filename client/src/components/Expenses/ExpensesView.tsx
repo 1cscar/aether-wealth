@@ -422,7 +422,7 @@ export const ExpensesView: React.FC<ExpensesViewProps> = ({
               <MagneticButton
                 onClick={handleStartOAuth}
                 disabled={lsLoading}
-                className="px-5 py-2.5 rounded-full bg-accent hover:bg-accent-hover text-white text-[13px] font-medium flex items-center gap-2 cursor-pointer disabled:opacity-50 shadow-[0_0_22px_rgba(94,106,210,0.28)]"
+                className="px-5 py-2.5 rounded-full bg-accent hover:bg-accent-hover text-white text-[13px] font-medium flex items-center gap-2 cursor-pointer disabled:opacity-50 shadow-[0_0_22px_rgba(50,100,255,0.28)]"
               >
                 <ExternalLink className="w-4 h-4" />
                 <span>{lsLoading ? '連線授權中...' : '登入 Lightsplit 帳號'}</span>

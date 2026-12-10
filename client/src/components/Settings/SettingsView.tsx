@@ -473,7 +473,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             ) : (
               <MagneticButton
                 onClick={onOpenCloudSyncModal}
-                className="px-4 py-2 rounded-full bg-accent hover:bg-accent-hover text-white text-[12.5px] font-medium flex items-center gap-1.5 cursor-pointer shadow-[0_0_20px_rgba(94,106,210,0.25)]"
+                className="px-4 py-2 rounded-full bg-accent hover:bg-accent-hover text-white text-[12.5px] font-medium flex items-center gap-1.5 cursor-pointer shadow-[0_0_20px_rgba(50,100,255,0.28)]"
               >
                 <Cloud className="w-3.5 h-3.5" /> 使用 GitHub 登入
               </MagneticButton>

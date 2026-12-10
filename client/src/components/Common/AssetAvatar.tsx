@@ -24,7 +24,7 @@ export const AssetAvatar: React.FC<AssetAvatarProps> = ({
   symbol,
   categoryId,
   currency,
-  color = '#5e6ad2',
+  color = '#3264ff',
   size = 'md',
 }) => {
   const [liveUrl, setLiveUrl] = useState<string>('');

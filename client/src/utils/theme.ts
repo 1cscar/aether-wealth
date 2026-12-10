@@ -28,7 +28,7 @@ export function getChartTheme(theme: ThemeMode) {
       refLine: '#949ba8',
       pieStroke: '#ffffff',
       costBar: '#cbd2e0',
-      accent: '#5266eb',
+      accent: '#3264ff',
     };
   }
   return {
@@ -42,6 +42,6 @@ export function getChartTheme(theme: ThemeMode) {
     refLine: '#5f6470',
     pieStroke: '#0a0a0c',
     costBar: '#323446',
-    accent: '#5e6ad2',
+    accent: '#3264ff',
   };
 }

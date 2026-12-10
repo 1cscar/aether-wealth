@@ -36,9 +36,9 @@
   --bg-scrim: rgba(0, 0, 0, 0.72);
   --border-hairline: #1f2029;
   --border-strong: #323446;
-  --accent-primary: #5e6ad2;
-  --accent-hover: #7380f0;
-  --accent-soft: rgba(94, 106, 210, 0.16);
+  --accent-primary: #3264ff;
+  --accent-hover: #4a78ff;
+  --accent-soft: rgba(50, 100, 255, 0.16);
   --text-primary: #f7f8f8;
   --text-muted: #d0d6e0;
   --text-subtle: #8a8f98;
@@ -58,9 +58,9 @@
   --bg-scrim: rgba(15, 23, 42, 0.35);
   --border-hairline: #e4e7ee;
   --border-strong: #cbd2e0;
-  --accent-primary: #5266eb;
-  --accent-hover: #4255d8;
-  --accent-soft: rgba(82, 102, 235, 0.11);
+  --accent-primary: #3264ff;
+  --accent-hover: #2553e8;
+  --accent-soft: rgba(50, 100, 255, 0.12);
   --text-primary: #111318;
   --text-muted: #343a46;
   --text-subtle: #646c7a;
@@ -174,7 +174,7 @@ body {
   transition: opacity 220ms ease;
   background: radial-gradient(
     360px circle at var(--spot-x) var(--spot-y),
-    rgba(94, 106, 210, 0.16),
+    rgba(50, 100, 255, 0.16),
     transparent 65%
   );
   z-index: 0;
@@ -183,7 +183,7 @@ body {
 [data-theme="light"] .spotlight-card::before {
   background: radial-gradient(
     340px circle at var(--spot-x) var(--spot-y),
-    rgba(82, 102, 235, 0.11),
+    rgba(50, 100, 255, 0.12),
     transparent 65%
   );
 }

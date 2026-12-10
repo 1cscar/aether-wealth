@@ -63,7 +63,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <img
             src="./icon.svg"
             alt="Towa"
-            className="w-8 h-8 rounded-xl shrink-0 shadow-[0_0_20px_rgba(94,106,210,0.28)]"
+            className="w-8 h-8 rounded-xl shrink-0 shadow-[0_0_20px_rgba(50,100,255,0.3)]"
           />
           {!collapsed && (
             <div className="min-w-0">
