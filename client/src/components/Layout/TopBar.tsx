@@ -2,7 +2,7 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { Cloud, Eye, EyeOff, Moon, Plus, Radio, RefreshCw, Sun } from 'lucide-react';
 import { usePrivacy } from '../../contexts/PrivacyContext';
-import { AccountStatus, AppSettings, ColorScheme, CurrencyCode, NavTab } from '../../types';
+import { AccountStatus, AppSettings, ColorScheme, NavTab } from '../../types';
 import {
   ExpandingButton,
   MagneticButton,
@@ -29,7 +29,6 @@ const TAB_TITLES: Record<NavTab, string> = {
   holdings: '持倉明細',
   transactions: '交易紀錄',
   analytics: '損益分析',
-  expenses: '消費收支',
   settings: '帳戶與設定',
 };
 
@@ -46,12 +45,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenAccountModal,
 }) => {
   const { hideAmounts, toggleHideAmounts } = usePrivacy();
-
-  const toggleCurrency = (c: CurrencyCode) => {
-    if (settings.display_currency !== c) {
-      onUpdateSettings({ display_currency: c });
-    }
-  };
 
   const toggleColorScheme = (scheme: ColorScheme) => {
     if (settings.color_scheme !== scheme) {
@@ -133,33 +126,6 @@ export const TopBar: React.FC<TopBarProps> = ({
             }
           />
 
-          {/* Currency Switcher with Spring Tab Indicator */}
-          <div className="flex items-center p-0.5 rounded-full bg-surface-1 border border-hairline">
-            {(['TWD', 'USD'] as CurrencyCode[]).map((c) => {
-              const active = settings.display_currency === c;
-              return (
-                <motion.button
-                  key={c}
-                  whileTap={{ scale: 0.94 }}
-                  transition={SPRING_SNAPPY}
-                  onClick={() => toggleCurrency(c)}
-                  className={`relative px-2 md:px-2.5 py-1 rounded-full text-[11px] md:text-[12px] font-mono-num transition-colors cursor-pointer ${
-                    active ? 'text-white font-medium' : 'text-ink-subtle hover:text-ink-muted'
-                  }`}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="currency-pill"
-                      transition={SPRING_SNAPPY}
-                      className="absolute inset-0 rounded-full bg-accent"
-                    />
-                  )}
-                  <span className="relative z-10">{c}</span>
-                </motion.button>
-              );
-            })}
-          </div>
-
           {/* Color Scheme Toggle with Icon Morphing + Expanding Button */}
           <div className="hidden sm:inline-flex">
             <ExpandingButton
@@ -226,7 +192,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       {/* Mobile Bottom Nav with Spring Tab Indicator */}
       <nav
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-hairline backdrop-blur-lg grid grid-cols-6 pt-1.5 pb-[calc(0.35rem+env(safe-area-inset-bottom))]"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-hairline backdrop-blur-lg grid grid-cols-5 pt-1.5 pb-[calc(0.35rem+env(safe-area-inset-bottom))]"
         style={{ backgroundColor: 'var(--bg-nav-mobile)' }}
       >
         {NAV_ITEMS.map((item) => {

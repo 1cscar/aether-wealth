@@ -9,6 +9,7 @@ import {
   formatPercent,
   formatQuantity,
   formatUnitPrice,
+  getAssetQuoteCurrency,
 } from '../../utils/format';
 import { AssetAvatar } from '../Common/AssetAvatar';
 import {
@@ -24,7 +25,6 @@ interface HoldingsTableProps {
   holdings: EnrichedHolding[];
   categories: AssetCategory[];
   currency: CurrencyCode;
-  toDisplay: (amount: number, from: CurrencyCode) => number;
   directions: Record<string, { dir: PriceDirection; seq: number }>;
   selectedCategory: string;
   onSelectCategory: (cat: string) => void;
@@ -36,18 +36,10 @@ interface HoldingsTableProps {
 
 type SortKey = 'marketValue' | 'pnl' | 'pnlPercent' | 'dayChange' | 'weight';
 
-const getNativeCostCurrency = (h: EnrichedHolding): CurrencyCode =>
-  h.category_id === 'us_stock'
-    ? 'USD'
-    : h.category_id === 'crypto'
-      ? 'USDT'
-      : h.quote_currency;
-
 export const HoldingsTable: React.FC<HoldingsTableProps> = ({
   holdings,
   categories,
   currency,
-  toDisplay,
   directions,
   selectedCategory,
   onSelectCategory,
@@ -203,8 +195,7 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
                       : '';
                 const isDayUp = h.dayChangePercent >= 0;
                 const isPnlUp = h.unrealizedPnlDisplay >= 0;
-                const displayUnitPrice = toDisplay(h.livePrice, h.quote_currency);
-                const nativeCostCurrency = getNativeCostCurrency(h);
+                const quoteCurrency = getAssetQuoteCurrency(h.category_id, h.quote_currency);
 
                 return (
                   <motion.div
@@ -246,7 +237,7 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
                           </div>
                           <div className="text-[11.5px] text-ink-subtle font-mono-num mt-0.5">
                             {h.symbol} · {hideAmounts ? MASK_SHORT : formatQuantity(h.quantity)} 單位 · 均價{' '}
-                            {hideAmounts ? MASK_AMOUNT : formatUnitPrice(h.avg_cost, nativeCostCurrency)}
+                            {hideAmounts ? MASK_AMOUNT : formatUnitPrice(h.avg_cost, quoteCurrency)}
                           </div>
                         </div>
                       </div>
@@ -256,7 +247,7 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
                         className={`text-right font-mono-num shrink-0 px-1.5 py-0.5 rounded-lg ${flashClass}`}
                       >
                         <div className="text-[14px] font-semibold text-ink">
-                          {formatUnitPrice(displayUnitPrice, currency)}
+                          {formatUnitPrice(h.livePrice, quoteCurrency)}
                         </div>
                         <div
                           className="text-[11px]"
@@ -383,8 +374,7 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
                           : '';
                     const isDayUp = h.dayChangePercent >= 0;
                     const isPnlUp = h.unrealizedPnlDisplay >= 0;
-                    const displayUnitPrice = toDisplay(h.livePrice, h.quote_currency);
-                    const nativeCostCurrency = getNativeCostCurrency(h);
+                    const quoteCurrency = getAssetQuoteCurrency(h.category_id, h.quote_currency);
 
                     return (
                       <motion.tr
@@ -437,7 +427,7 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
                           key={`${h.id}-px-${tick?.seq ?? 0}`}
                           className={`py-3.5 px-3 text-right font-mono-num text-ink ${flashClass}`}
                         >
-                          {formatUnitPrice(displayUnitPrice, currency)}
+                          {formatUnitPrice(h.livePrice, quoteCurrency)}
                         </td>
 
                         <td className="py-3.5 px-3 text-right font-mono-num">
@@ -476,7 +466,7 @@ export const HoldingsTable: React.FC<HoldingsTableProps> = ({
                         <td className="py-3.5 px-3 text-right font-mono-num text-ink-subtle hidden lg:table-cell">
                           {hideAmounts
                             ? MASK_AMOUNT
-                            : formatUnitPrice(h.avg_cost, nativeCostCurrency)}
+                            : formatUnitPrice(h.avg_cost, quoteCurrency)}
                         </td>
 
                         <td className="py-3.5 px-3 text-right font-mono-num font-medium text-ink">

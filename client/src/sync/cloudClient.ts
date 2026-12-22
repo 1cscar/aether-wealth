@@ -779,7 +779,7 @@ export const cloudClient = {
 
     const s = snap.settings;
     const settings: AppSettings = {
-      display_currency: s.display_currency?.value === 'USD' ? 'USD' : 'TWD',
+      display_currency: 'TWD',
       color_scheme: s.color_scheme?.value === 'tw' ? 'tw' : 'us',
       refresh_interval_ms: Math.max(200, Number(s.refresh_interval_ms?.value || 200)),
       theme: s.theme?.value === 'light' ? 'light' : 'black',

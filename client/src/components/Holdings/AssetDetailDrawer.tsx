@@ -27,6 +27,7 @@ import {
   formatQuantity,
   formatRelativeTime,
   formatUnitPrice,
+  getAssetQuoteCurrency,
 } from '../../utils/format';
 import { getChartTheme } from '../../utils/theme';
 import { getHoldingLastTxDate, getTodayDateStr } from '../../utils/portfolioTimeline';
@@ -140,12 +141,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
 
   const isPnlUp = holding.unrealizedPnlDisplay >= 0;
   const isDayUp = holding.dayChangePercent >= 0;
-  const nativeCostCurrency: CurrencyCode =
-    holding.category_id === 'us_stock'
-      ? 'USD'
-      : holding.category_id === 'crypto'
-        ? 'USDT'
-        : holding.quote_currency;
+  const quoteCurrency = getAssetQuoteCurrency(holding.category_id, holding.quote_currency);
   const holdingTxs = transactions.filter(
     (t) => t.holding_id === holding.id || t.symbol === holding.symbol,
   );
@@ -234,10 +230,10 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
           <div className="flex items-end justify-between">
             <div>
               <div className="text-[11px] uppercase tracking-wider text-ink-subtle">
-                即時市價 ({holding.quote_currency})
+                即時市價 ({quoteCurrency})
               </div>
               <div className="text-[28px] md:text-[32px] font-mono-num font-semibold text-ink mt-1">
-                {formatUnitPrice(holding.livePrice, holding.quote_currency)}
+                {formatUnitPrice(holding.livePrice, quoteCurrency)}
               </div>
             </div>
             <div
@@ -262,7 +258,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                     <>
                       {' '}
                       vs <span className="text-amber-500">橘線持倉均價</span> (
-                      {formatUnitPrice(holding.avg_cost, nativeCostCurrency)})
+                      {formatUnitPrice(holding.avg_cost, quoteCurrency)})
                     </>
                   )}
                 </span>
@@ -325,7 +321,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                         itemStyle={{ color: ct.tooltipText }}
                         labelStyle={{ color: ct.tooltipText, fontWeight: 600, marginBottom: 4 }}
                         formatter={(v: number) => [
-                          formatUnitPrice(v, holding.quote_currency),
+                          formatUnitPrice(v, quoteCurrency),
                           '價格',
                         ]}
                       />
@@ -356,9 +352,9 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
               </div>
             </div>
             <div className="p-4 rounded-xl bg-surface-2 border border-hairline">
-              <div className="text-[11px] text-ink-subtle">持倉均價 ({nativeCostCurrency})</div>
+              <div className="text-[11px] text-ink-subtle">持倉均價 ({quoteCurrency})</div>
               <div className="text-[16px] md:text-[17px] font-mono-num font-medium text-ink mt-1">
-                {hideAmounts ? MASK_AMOUNT : formatUnitPrice(holding.avg_cost, nativeCostCurrency)}
+                {hideAmounts ? MASK_AMOUNT : formatUnitPrice(holding.avg_cost, quoteCurrency)}
               </div>
             </div>
             <div className="p-4 rounded-xl bg-surface-2 border border-hairline">
@@ -426,7 +422,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                   </div>
                   <div>
                     <label className="block text-[11px] text-ink-subtle mb-1">
-                      成交單價 ({holding.quote_currency})
+                      成交單價 ({quoteCurrency})
                     </label>
                     <input
                       type="number"

@@ -101,7 +101,12 @@ export function usePortfolio(
       setHoldings(hData.holdings || []);
       setCategories(cData.categories || []);
       setTransactions(tData.transactions || []);
-      if (sData.settings) setSettings(sData.settings);
+      if (sData.settings) {
+        setSettings({
+          ...sData.settings,
+          display_currency: 'TWD',
+        });
+      }
       if (aData) {
         setAccountStatus(aData);
         lastServerSyncRef.current = aData.lastSyncedAt ?? 0;

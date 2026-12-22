@@ -34,7 +34,7 @@ export const HeroNetWorth: React.FC<HeroNetWorthProps> = ({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 md:gap-4">
-      {/* Main Hero Net Worth Card with Mouse Spotlight + Animated Number Counter */}
+      {/* Main Hero Net Worth Card with Large Side-by-Side Return Rate */}
       <SpotlightCard className="lg:col-span-5 p-5 md:p-6 flex flex-col justify-between overflow-hidden">
         <div className="flex items-center justify-between mb-2.5">
           <span className="text-[11.5px] md:text-[12px] uppercase tracking-[0.06em] font-medium text-ink-subtle">
@@ -58,8 +58,16 @@ export const HeroNetWorth: React.FC<HeroNetWorthProps> = ({
           </button>
         </div>
 
-        <div className="text-[30px] sm:text-[36px] xl:text-[42px] font-semibold tracking-[-0.03em] font-mono-num text-ink leading-tight">
-          <AnimatedNumber value={summary.totalNetWorth} format={fmtMoney} />
+        <div className="flex flex-wrap items-baseline gap-x-2.5 sm:gap-x-3 gap-y-1 leading-tight">
+          <span className="text-[28px] sm:text-[34px] xl:text-[40px] font-semibold tracking-[-0.03em] font-mono-num text-ink">
+            <AnimatedNumber value={summary.totalNetWorth} format={fmtMoney} />
+          </span>
+          <span
+            className="text-[20px] sm:text-[24px] xl:text-[28px] font-semibold tracking-[-0.02em] font-mono-num"
+            style={{ color: isPnlUp ? 'var(--market-up)' : 'var(--market-down)' }}
+          >
+            <AnimatedNumber value={summary.totalUnrealizedPercent} format={fmtPct} />
+          </span>
         </div>
 
         <div className="mt-4 flex flex-wrap items-center gap-2.5">
@@ -78,15 +86,12 @@ export const HeroNetWorth: React.FC<HeroNetWorthProps> = ({
               )}
             </MorphIcon>
             <AnimatedNumber value={summary.totalUnrealizedPnl} format={fmtSignedMoney} />
-            <span>
-              (<AnimatedNumber value={summary.totalUnrealizedPercent} format={fmtPct} />)
-            </span>
           </div>
           <span className="text-[12px] text-ink-subtle">總未實現損益</span>
         </div>
       </SpotlightCard>
 
-      {/* 3 Secondary KPI Cards with Mouse Spotlight + Animated Number Counter */}
+      {/* 3 Secondary KPI Cards with Large Side-by-Side Today Return Rate */}
       <div className="lg:col-span-7 grid grid-cols-2 sm:grid-cols-3 gap-3 md:gap-4">
         <SpotlightCard className="p-4 md:p-5 flex flex-col justify-between col-span-2 sm:col-span-1 min-w-0">
           <div className="flex items-center justify-between">
@@ -95,17 +100,17 @@ export const HeroNetWorth: React.FC<HeroNetWorthProps> = ({
           </div>
           <div className="mt-2.5 min-w-0">
             <div
-              className="text-[18px] xl:text-[21px] font-semibold font-mono-num tracking-[-0.02em] truncate"
+              className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 leading-tight"
               style={{ color: isDayUp ? 'var(--market-up)' : 'var(--market-down)' }}
             >
-              <AnimatedNumber value={summary.totalDayPnl} format={fmtSignedMoney} />
+              <span className="text-[22px] sm:text-[18px] xl:text-[22px] font-semibold font-mono-num tracking-[-0.02em]">
+                <AnimatedNumber value={summary.totalDayPnl} format={fmtSignedMoney} />
+              </span>
+              <span className="text-[18px] sm:text-[15px] xl:text-[18px] font-semibold font-mono-num tracking-[-0.02em]">
+                <AnimatedNumber value={summary.totalDayPercent} format={fmtPct} />
+              </span>
             </div>
-            <div
-              className="mt-1 text-[12px] font-mono-num"
-              style={{ color: isDayUp ? 'var(--market-up)' : 'var(--market-down)' }}
-            >
-              <AnimatedNumber value={summary.totalDayPercent} format={fmtPct} /> 今日變動
-            </div>
+            <div className="mt-1 text-[11.5px] text-ink-subtle">今日帳面變動</div>
           </div>
         </SpotlightCard>
 

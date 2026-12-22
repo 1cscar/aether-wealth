@@ -2,7 +2,7 @@ export type CurrencyCode = 'TWD' | 'USD' | 'USDT';
 export type ColorScheme = 'us' | 'tw';
 export type ThemeMode = 'black' | 'light';
 export type HistoryRange = '1D' | '1W' | '1M' | '3M' | '1Y' | 'ALL';
-export type NavTab = 'overview' | 'holdings' | 'transactions' | 'analytics' | 'expenses' | 'settings';
+export type NavTab = 'overview' | 'holdings' | 'transactions' | 'analytics' | 'settings';
 
 export interface AssetCategory {
   id: string;
@@ -136,34 +136,6 @@ export interface SearchResult {
   price?: number;
   changePercent?: number;
   logo_url?: string;
-}
-
-export interface LightsplitStatus {
-  connected: boolean;
-  userLabel: string;
-  expiresAt: number;
-  selectedLedger: { id: string; name: string };
-  toolsCount: number;
-}
-
-export interface LightsplitLedger {
-  id: string;
-  name: string;
-  currency: string;
-  memberCount?: number;
-  description?: string;
-}
-
-export interface LightsplitExpense {
-  id: string;
-  title: string;
-  amount: number;
-  currency: string;
-  category: string;
-  date: string;
-  payer?: string;
-  note?: string;
-  type: 'expense' | 'income' | 'settlement';
 }
 
 export interface AccountStatus {

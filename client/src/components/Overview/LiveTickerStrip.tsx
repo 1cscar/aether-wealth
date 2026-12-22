@@ -9,6 +9,7 @@ import {
   formatPercent,
   formatQuantity,
   formatUnitPrice,
+  getAssetQuoteCurrency,
 } from '../../utils/format';
 import { AssetAvatar } from '../Common/AssetAvatar';
 import { MotionButton, SPRING_SMOOTH, SPRING_SNAPPY, SpotlightCard } from '../Motion/MotionPrimitives';
@@ -18,7 +19,6 @@ const TICKER_ORDER_KEY = 'aetherwealth_ticker_order_v1';
 interface LiveTickerStripProps {
   holdings: EnrichedHolding[];
   currency: CurrencyCode;
-  toDisplay: (amount: number, from: CurrencyCode) => number;
   directions: Record<string, { dir: PriceDirection; seq: number }>;
   onSelectHolding: (holding: EnrichedHolding) => void;
 }
@@ -36,7 +36,7 @@ function loadSavedOrder(): string[] {
 interface TickerCardItemProps {
   holding: EnrichedHolding;
   currency: CurrencyCode;
-  displayPrice: number;
+  quoteCurrency: CurrencyCode;
   flashClass: string;
   tickSeq: number;
   expanded: boolean;
@@ -47,7 +47,7 @@ interface TickerCardItemProps {
 const TickerCardItem: React.FC<TickerCardItemProps> = ({
   holding: h,
   currency,
-  displayPrice,
+  quoteCurrency,
   flashClass,
   tickSeq,
   expanded,
@@ -58,12 +58,6 @@ const TickerCardItem: React.FC<TickerCardItemProps> = ({
   const { hideAmounts } = usePrivacy();
   const isDayUp = h.dayChangePercent >= 0;
   const isPnlUp = h.unrealizedPnlDisplay >= 0;
-  const nativeCostCurrency: CurrencyCode =
-    h.category_id === 'us_stock'
-      ? 'USD'
-      : h.category_id === 'crypto'
-        ? 'USDT'
-        : h.quote_currency;
 
   return (
     <Reorder.Item
@@ -125,7 +119,7 @@ const TickerCardItem: React.FC<TickerCardItemProps> = ({
         className={`mt-2 h-5 flex items-center rounded px-1 -mx-1 ${flashClass}`}
       >
         <span className="text-[13px] font-mono-num font-medium text-ink whitespace-nowrap truncate block w-full tabular-nums">
-          {formatUnitPrice(displayPrice, currency)}
+          {formatUnitPrice(h.livePrice, quoteCurrency)}
         </span>
       </div>
 
@@ -153,7 +147,7 @@ const TickerCardItem: React.FC<TickerCardItemProps> = ({
               <div className="flex items-center justify-between">
                 <span className="text-ink-subtle">持倉均價</span>
                 <span className="font-mono-num text-ink">
-                  {hideAmounts ? MASK_AMOUNT : formatUnitPrice(h.avg_cost, nativeCostCurrency)}
+                  {hideAmounts ? MASK_AMOUNT : formatUnitPrice(h.avg_cost, quoteCurrency)}
                 </span>
               </div>
               <div className="flex items-center justify-between">
@@ -194,7 +188,6 @@ const TickerCardItem: React.FC<TickerCardItemProps> = ({
 export const LiveTickerStrip: React.FC<LiveTickerStripProps> = ({
   holdings,
   currency,
-  toDisplay,
   directions,
   onSelectHolding,
 }) => {
@@ -276,13 +269,13 @@ export const LiveTickerStrip: React.FC<LiveTickerStripProps> = ({
               : tick?.dir === 'down'
                 ? 'animate-flash-down'
                 : '';
-          const displayPrice = toDisplay(h.livePrice, h.quote_currency);
+          const quoteCurrency = getAssetQuoteCurrency(h.category_id, h.quote_currency);
           return (
             <TickerCardItem
               key={h.quoteKey}
               holding={h}
               currency={currency}
-              displayPrice={displayPrice}
+              quoteCurrency={quoteCurrency}
               flashClass={flashClass}
               tickSeq={tick?.seq ?? 0}
               expanded={expandedKey === h.quoteKey}

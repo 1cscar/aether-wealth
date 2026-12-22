@@ -4,6 +4,16 @@ export function makeQuoteKey(categoryId: string, symbol: string): string {
   return `${categoryId}:${symbol.trim().toUpperCase()}`;
 }
 
+export function getAssetQuoteCurrency(
+  categoryId: string,
+  fallback: CurrencyCode = 'TWD',
+): CurrencyCode {
+  if (categoryId === 'tw_stock') return 'TWD';
+  if (categoryId === 'us_stock') return 'USD';
+  if (categoryId === 'crypto') return 'USDT';
+  return fallback;
+}
+
 export function formatMoney(
   value: number,
   currency: CurrencyCode = 'TWD',
@@ -46,7 +56,7 @@ export function formatUnitPrice(price: number, currency: CurrencyCode): string {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   }).format(price);
-  const prefix = currency === 'TWD' ? 'NT$' : currency === 'USDT' ? 'USDT ' : '$';
+  const prefix = currency === 'TWD' ? 'NT$' : currency === 'USDT' ? 'USDT ' : 'USD ';
   return `${prefix}${formatted}`;
 }
 

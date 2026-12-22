@@ -13,14 +13,12 @@ import { AssetDetailDrawer } from './components/Holdings/AssetDetailDrawer';
 import { AddAssetModal } from './components/Holdings/AddAssetModal';
 import { TransactionsView } from './components/Transactions/TransactionsView';
 import { AnalyticsView } from './components/Analytics/AnalyticsView';
-import { ExpensesView } from './components/Expenses/ExpensesView';
 import { SettingsView } from './components/Settings/SettingsView';
 import { SPRING_SMOOTH } from './components/Motion/MotionPrimitives';
 import { UndoToast, UndoToastItem } from './components/Motion/UndoToast';
 import { PrivacyProvider } from './contexts/PrivacyContext';
 import { useQuoteStream } from './hooks/useQuoteStream';
 import { usePortfolio } from './hooks/usePortfolio';
-import { lightsplitClient } from './sync/lightsplitClient';
 import { EnrichedHolding, Holding, NavTab, RuntimeMode, VersionCheckResult } from './types';
 import { applyWebUpdate, checkWebVersionUpdate } from './utils/version';
 
@@ -58,12 +56,7 @@ export function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 768 && window.innerWidth < 1280 : false,
   );
-  const [lightsplitNotice, setLightsplitNotice] = useState<{
-    type: 'success' | 'error';
-    text: string;
-  } | null>(null);
-  const [lightsplitRefreshKey, setLightsplitRefreshKey] = useState(0);
-  const oauthHandledRef = useRef(false);
+  const urlTabHandledRef = useRef(false);
 
   const handleSelectTab = useCallback((nextTab: NavTab) => {
     setActiveTab((prevTab) => {
@@ -75,52 +68,14 @@ export function App() {
     });
   }, []);
 
-  // Handle URL tab params + browser-native Lightsplit OAuth 2.1 callback
+  // Handle URL ?tab= parameter on initial load
   useEffect(() => {
-    if (oauthHandledRef.current) return;
-    oauthHandledRef.current = true;
-
+    if (urlTabHandledRef.current) return;
+    urlTabHandledRef.current = true;
     const params = new URLSearchParams(window.location.search);
     const tabParam = params.get('tab') as NavTab | null;
-    const code = params.get('code');
-    const state = params.get('state');
-    const oauthErr = params.get('error') || params.get('lightsplit_error');
-    const lsState = params.get('lightsplit');
-
     if (tabParam && TAB_ORDER.includes(tabParam)) {
       setActiveTab(tabParam);
-    }
-
-    if (code && state && lightsplitClient.hasPendingOAuthState(state)) {
-      window.history.replaceState({}, '', window.location.pathname);
-      setActiveTab('expenses');
-      setLightsplitNotice({ type: 'success', text: '正在完成 Lightsplit 安全授權與帳本連線...' });
-      lightsplitClient
-        .handleCallback(code, state)
-        .then(() => {
-          setLightsplitRefreshKey((k) => k + 1);
-          setLightsplitNotice({
-            type: 'success',
-            text: '已成功登入 Lightsplit，正在讀取您帳號內的既有帳本！',
-          });
-        })
-        .catch((err) => {
-          setLightsplitNotice({
-            type: 'error',
-            text: err instanceof Error ? err.message : 'Lightsplit 授權失敗',
-          });
-        });
-      return;
-    }
-
-    if (lsState === 'connected') {
-      setActiveTab('expenses');
-      setLightsplitNotice({ type: 'success', text: '已成功登入 Lightsplit，正在載入您的既有帳本！' });
-      window.history.replaceState({}, '', window.location.pathname);
-    } else if (oauthErr) {
-      setActiveTab('expenses');
-      setLightsplitNotice({ type: 'error', text: `Lightsplit 授權失敗：${oauthErr}` });
-      window.history.replaceState({}, '', window.location.pathname);
     }
   }, []);
 
@@ -143,7 +98,6 @@ export function App() {
     settings,
     summary,
     accountStatus,
-    toDisplay,
     updateSettings,
     addHolding,
     updateHolding,
@@ -283,7 +237,6 @@ export function App() {
                       <LiveTickerStrip
                         holdings={enrichedHoldings}
                         currency={settings.display_currency}
-                        toDisplay={(amt, from) => toDisplay(amt, from, settings.display_currency)}
                         directions={directions}
                         onSelectHolding={(h) => setDrawerHoldingId(h.id)}
                       />
@@ -329,7 +282,6 @@ export function App() {
                           holdings={enrichedHoldings}
                           categories={categories}
                           currency={settings.display_currency}
-                          toDisplay={(amt, from) => toDisplay(amt, from, settings.display_currency)}
                           directions={directions}
                           selectedCategory={selectedCategory}
                           onSelectCategory={setSelectedCategory}
@@ -347,7 +299,6 @@ export function App() {
                       holdings={enrichedHoldings}
                       categories={categories}
                       currency={settings.display_currency}
-                      toDisplay={(amt, from) => toDisplay(amt, from, settings.display_currency)}
                       directions={directions}
                       selectedCategory={selectedCategory}
                       onSelectCategory={setSelectedCategory}
@@ -377,18 +328,6 @@ export function App() {
                       colorScheme={settings.color_scheme}
                       theme={settings.theme}
                       fxRate={fxRate}
-                    />
-                  )}
-
-                  {activeTab === 'expenses' && (
-                    <ExpensesView
-                      transactions={transactions}
-                      displayCurrency={settings.display_currency}
-                      fxRate={fxRate}
-                      lightsplitNotice={lightsplitNotice}
-                      lightsplitRefreshKey={lightsplitRefreshKey}
-                      onAddTransaction={addTransaction}
-                      onDeleteTransaction={handleDeleteTxWithUndo}
                     />
                   )}
 

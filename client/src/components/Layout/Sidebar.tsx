@@ -7,7 +7,6 @@ import {
   Layers,
   Receipt,
   Settings,
-  Wallet,
 } from 'lucide-react';
 import { NavTab, ProviderHealth } from '../../types';
 import { MotionButton, SPRING_SNAPPY } from '../Motion/MotionPrimitives';
@@ -32,7 +31,6 @@ export const NAV_ITEMS: Array<{
   { id: 'holdings', label: '持倉明細', shortLabel: '持倉', icon: Layers },
   { id: 'transactions', label: '交易紀錄', shortLabel: '交易', icon: Receipt },
   { id: 'analytics', label: '損益分析', shortLabel: '分析', icon: BarChart3 },
-  { id: 'expenses', label: '消費收支', shortLabel: '收支', icon: Wallet },
   { id: 'settings', label: '報價與設定', shortLabel: '設定', icon: Settings },
 ];
 
@@ -129,11 +127,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 }`}
               />
               {!collapsed && <span className="relative z-10">{item.label}</span>}
-              {!collapsed && item.id === 'expenses' && (
-                <span className="ml-auto relative z-10 text-[10px] px-1.5 py-0.5 rounded-full bg-accent-soft text-accent border border-accent/25">
-                  Lightsplit
-                </span>
-              )}
             </motion.button>
           );
         })}
